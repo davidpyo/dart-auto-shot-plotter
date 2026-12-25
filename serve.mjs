@@ -17,7 +17,9 @@ http.createServer(async (req, res) => {
     if ((await stat(file)).isDirectory()) file = path.join(file, 'index.html');
     const { size } = await stat(file);
     res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Content-Length': size,
-      'Cache-Control': 'no-cache' });
+      'Cache-Control': 'no-cache',
+      // Files kept from another server on this port could be out of date and not fit the new ones.
+      ...(path.basename(file) === 'index.html' && { 'Clear-Site-Data': '"cache"' }) });
     createReadStream(file).pipe(res);
   } catch {
     res.writeHead(404).end('Not found');

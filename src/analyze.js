@@ -1,5 +1,6 @@
 // Runs the detector over a stretch of video in a worker and returns shots in video pixels.
 
+const ROUGH_SIDE = 220, ROUGH_FPS = 30; // for the quick scan
 const MAX_SIDE = 720; // larger crops are scaled down for detection
 const MAX_WAITING = 6; // frames queued for the worker
 
@@ -16,12 +17,17 @@ export function cropAround(papers, video, margin = 0.35) {
   };
 }
 
-export async function analyze(video, papers, { from, to, options, onProgress, signal }) {
+/**
+ * Finds the shots in frames from..to. With `rough`, it looks at fewer and much smaller frames. That is
+ * enough to see when darts hit, but not where.
+ */
+export async function analyze(video, papers, { from, to, options, onProgress, signal, rough = false }) {
   const crop = cropAround(papers, video);
-  const scale = Math.min(1, MAX_SIDE / Math.max(crop.w, crop.h));
+  const scale = Math.min(1, (rough ? ROUGH_SIDE : MAX_SIDE) / Math.max(crop.w, crop.h));
   const width = Math.round(crop.w * scale), height = Math.round(crop.h * scale);
   const ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
   const worker = new Worker(new URL('./analysis-worker.js', import.meta.url), { type: 'module' });
+  let seen = -Infinity;
   let waiting = 0, wake = null, fail = null, onShots;
   const failed = new Promise((_, reject) => { fail = reject; });
   failed.catch(() => {});
@@ -42,6 +48,8 @@ export async function analyze(video, papers, { from, to, options, onProgress, si
       papers: papers.map((p) => p.corners.map(([x, y]) => [(x - crop.x) * scale, (y - crop.y) * scale])),
     });
     await video.decode(from, to, (frame, index) => {
+      if (rough && video.times[index] - seen < 0.9 / ROUGH_FPS) return;
+      seen = video.times[index];
       video.draw(ctx, frame, crop, scale);
       const pixels = ctx.getImageData(0, 0, width, height).data.buffer;
       waiting++;

@@ -34,6 +34,8 @@ or
 
     python3 -m http.server 8080     # then open http://localhost:8080
 
+Use Node.js if you can. With Python, the browser may keep using old files after an update until you clear its cache.
+
 There is nothing to install or build. Opening `index.html` directly does not work, because browsers block modules on `file://`.
 
 Use a current version of Chrome, Edge, Safari or Firefox. If your browser cannot decode iPhone HEVC clips, the app converts them on your computer first. A 14 second 1080p60 clip took about a minute.
@@ -42,16 +44,16 @@ Use a current version of Chrome, Edge, Safari or Firefox. If your browser cannot
 
 1. **Clip.** Choose the video.
 2. **Mark paper.** Drag the four handles to the corners and set the real size. Add more papers if you have several. Sheets taped together count as one.
-3. **Trim clip.** Play the clip and drag the two markers to the first and last shot. Only that part is searched, which saves time. Then press **Find shots**.
+3. **Trim clip.** Play the clip and drag the two markers to the first and last shot. Or press **Suggest start and end** for a quick scan that sets them for you. Only that part is searched, which saves time. Then press **Find shots**.
 4. **Review shots.** Each shot loops in slow motion with its marker. Click the right spot to move the marker. This also sets the frame you are on as the hit. Drag the picture to pan. To look for missed shots, press **Play clip**: each marker appears as its shot lands, so a hit without one was missed. Pause on it and click where it landed.
-   Keys: Space plays and pauses, the arrows step a frame, Enter accepts, Delete removes.
+   Keys: Space plays and pauses, the arrows step a frame, Enter accepts, Delete removes, Ctrl+Z undoes a moved, added or removed marker.
 5. **Shot plot.** See the group size, average distance from center, standard deviation radius, and 50% and 95% CEP. Tick a shot as an outlier to recalculate without it. Save the picture (PNG) or the table (CSV).
 
 The review step, with the dart just after it hit and the marker where it landed:
 
 ![Review page: close-up of the paper with a marker, a strip of frames around the hit, a timeline and a list of shots](docs/images/review-shots.jpg)
 
-Your work on each clip is saved in the browser and comes back when you open the same file again.
+Your work on each clip is saved in the browser and comes back when you open the same file again. To keep it safe or move it to another computer, press **Save project file** on the Clip page or the plot page. **Start over** on the Clip page clears the saved work.
 
 ## Filming
 

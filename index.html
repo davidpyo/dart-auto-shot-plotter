@@ -29,6 +29,13 @@
       <strong>Choose a clip</strong>
       <span>or drop a video file here. It stays on this computer.</span>
     </label>
+    <div class="row"><button id="open-project">Open a project file</button><span class="hint">Then choose the clip it belongs to.</span></div>
+    <input type="file" id="project-file" accept=".json,application/json" hidden>
+    <div id="current" hidden>
+      <h2>Open now: <span id="current-name"></span></h2>
+      <p class="hint">Your work is saved in this browser only. A project file keeps it safe, or takes it to another computer. It does not contain the video.</p>
+      <div class="row"><button class="save-project">Save project file</button><button id="start-over">Start over</button></div>
+    </div>
     <h2>For the best results</h2>
     <ul>
       <li><strong>Film at a slight angle.</strong> Stay out of the line of fire, but as close to straight on as you safely can. Keep the camera still, with the whole paper in view.</li>
@@ -83,7 +90,8 @@
         <div class="row"><label>From <input type="number" id="range-from" min="0" step="0.1"></label>
         <label>To <input type="number" id="range-to" min="0" step="0.1"></label></div>
         <p id="trim-summary" class="hint" role="status"></p>
-        <button id="trim-all">Use the whole clip</button>
+        <div class="row"><button id="suggest" title="Scans the whole clip quickly for the first and last shot">Suggest start and end</button>
+        <button id="trim-all">Use the whole clip</button></div>
       </fieldset>
       <details>
         <summary>Detection settings</summary>
@@ -126,6 +134,7 @@
       <div class="row">
         <button id="accept" class="primary" title="Enter">Accept and go on</button>
         <button id="remove" title="Delete">Remove shot</button>
+        <button id="undo" title="Ctrl+Z">Undo</button>
       </div>
       <ol id="shot-list"></ol>
       <button id="to-plot">Show shot plot</button>
@@ -145,6 +154,7 @@
       <label><input type="checkbox" id="plot-circles" checked> Draw 50% and 95% circles</label>
       <button id="save-png" class="primary">Save picture</button>
       <button id="save-csv">Save shot table (CSV)</button>
+      <button class="save-project">Save project file</button>
       <div id="plot-statistics"></div>
       <details>
         <summary>What these numbers mean</summary>

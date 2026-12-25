@@ -4,7 +4,7 @@ import { drawPlot, plotData, toCsv } from './plot.js';
 
 const $ = (id) => document.getElementById(id);
 
-function download(blob, name) {
+export function download(blob, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;

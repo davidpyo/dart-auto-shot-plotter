@@ -5,6 +5,7 @@ import { FramePreview } from './frame-preview.js';
 const $ = (id) => document.getElementById(id);
 const BEFORE = 7, AFTER = 10; // frames shown around a hit
 const STRIP_BEFORE = 3, STRIP_AFTER = 5;
+const UNSURE = 0.5; // shots with less confidence than this may not be shots at all
 const GRAB = 16; // screen pixels around the marker in which a drag moves it instead of the picture
 const FLASH = 0.6; // seconds for which a new marker stands out while the whole clip plays
 const BLUE = '#0a8cff';
@@ -26,6 +27,7 @@ export class ReviewView {
     $('closeup').onchange = () => { this.layout(); this.draw(); };
     $('accept').onclick = () => this.accept();
     $('remove').onclick = () => this.remove();
+    $('undo').onclick = () => this.undo();
     this.canvas.onpointerdown = (e) => this.down(e);
     this.canvas.onpointermove = (e) => this.move(e);
     this.canvas.onpointerup = (e) => this.up(e);
@@ -47,6 +49,7 @@ export class ReviewView {
   reset() {
     this.shot = null;
     this.center = null;
+    this.history = []; // changes that can be undone, newest last
     this.clip = false;
     this.clipAt = null; // frame at which the whole clip was left
     this.playing = true;
@@ -57,6 +60,9 @@ export class ReviewView {
     this.crop = cropAround(app.papers, app.video);
     this.showMode();
     this.clearCache();
+    // Removing a paper renumbers the others, so earlier changes no longer fit.
+    if (this.papers?.some((p) => !app.papers.includes(p))) this.history = [];
+    this.papers = [...app.papers];
     // Nothing after this shot: start again from the first one, so that there is somewhere to go on to.
     if (!app.shots.includes(this.shot) || !this.nextShot()) this.shot = app.shots.find((s) => !s.reviewed) || app.shots[0] || null;
     if (this.shot) this.select(this.shot);
@@ -385,7 +391,14 @@ export class ReviewView {
     if (!this.shot) {
       this.shot = { frame: this.frame, x, y, paper, confidence: 1, note: '', reviewed: true };
       app.shots.push(this.shot);
-    } else Object.assign(this.shot, { x, y, paper, frame: this.frame, note: '' });
+      this.history.push({ type: 'add', shot: this.shot });
+    } else {
+      if (!this.dirty) {
+        const { x: oldX, y: oldY, paper: oldPaper, frame, note, reviewed } = this.shot;
+        this.history.push({ type: 'move', shot: this.shot, was: { x: oldX, y: oldY, paper: oldPaper, frame, note, reviewed } });
+      }
+      Object.assign(this.shot, { x, y, paper, frame: this.frame, note: '' });
+    }
     this.dirty = true;
     this.draw();
   }
@@ -415,14 +428,31 @@ export class ReviewView {
     const { shots } = this.app, i = shots.indexOf(this.shot);
     if (i < 0) return;
     const next = this.nextShot() || shots[i - 1];
+    this.history.push({ type: 'remove', shot: this.shot });
     shots.splice(i, 1);
     this.app.save();
     this.app.updateNav();
     if (next) this.select(next); else this.browse(this.center);
   }
 
+  /** Takes back the last marker that was moved, added or removed. */
+  undo() {
+    if (this.press) return;
+    const change = this.history.pop();
+    if (!change) return;
+    const { app } = this, { type, shot, was } = change;
+    if (type === 'move') Object.assign(shot, was);
+    else if (type === 'remove') app.shots.push(shot);
+    else app.shots.splice(app.shots.indexOf(shot), 1);
+    app.sortShots();
+    app.save();
+    app.updateNav();
+    if (type === 'add') this.browse(shot.frame); else this.select(shot);
+  }
+
   key(e) {
     if (this.app.step !== 'review' || !$('busy').hidden || e.target.matches('input, select')) return;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); return this.undo(); }
     const onButton = e.target.matches('button');
     const act = {
       ArrowLeft: () => this.step(-1), ArrowRight: () => this.step(1),
@@ -448,11 +478,12 @@ export class ReviewView {
         : 'If the marker is off, go to the frame of the hit and click the right spot.';
     $('accept').disabled = !this.shot || (this.shot.reviewed && !this.nextShot());
     $('remove').disabled = !this.shot;
+    $('undo').disabled = !this.history.length;
     $('to-plot').disabled = !shots.length;
     $('to-plot').classList.toggle('primary', shots.length > 0 && !left);
     $('shot-list').replaceChildren(...shots.map((s, i) => {
       const li = document.createElement('li'), b = document.createElement('button');
-      const check = !s.reviewed && s.confidence < 0.5;
+      const check = !s.reviewed && s.confidence < UNSURE;
       b.innerHTML = `<b>${i + 1}</b><span>${video.times[s.frame].toFixed(2)} s</span><span class="state${check ? ' check' : ''}">${s.reviewed ? 'Reviewed' : check ? 'Check this one' : 'Not reviewed'}</span>`;
       b.toggleAttribute('aria-current', s === this.shot);
       b.onclick = () => this.select(s);

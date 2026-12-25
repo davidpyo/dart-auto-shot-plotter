@@ -30,7 +30,7 @@ node serve.mjs
 Open <http://localhost:8080>. There is nothing to install or compile: the libraries are already in `vendor/`, and the browser runs the source files as they are. After a change to the code, reload the page.
 
 - **Other port:** set `PORT` first. PowerShell: `$env:PORT=9000; node serve.mjs`. Mac or Linux: `PORT=9000 node serve.mjs`.
-- **Python instead of Node:** `python -m http.server 8080` (on some systems, `python3`).
+- **Python instead of Node:** `python -m http.server 8080` (on some systems, `python3`). It does not tell the browser to check for newer files, so after you change or update the code, parts of the old version can keep running. If something does not work as described, clear the browser's cached files or use `serve.mjs`, which prevents this.
 - **Opening `index.html` by double-clicking does not work.** Browsers block JavaScript modules on `file://` pages.
 - **Opening it from another device** needs HTTPS, because browsers only offer the video decoder on `localhost` and secure pages. Use the online version from [section 6](#6-put-it-online) for that.
 
@@ -65,8 +65,8 @@ MP4 and MOV files work directly. That includes iPhone HEVC clips if the browser 
 
 1. **Clip.** Choose the video or drop it on the page.
 2. **Mark paper.** Drag the four handles onto the corners of the paper and enter its real size. A magnifier helps you aim, and the arrow keys nudge the last handle. Add another paper if you shot at several. Drag **Move through clip** to find a frame where the corners are clear.
-3. **Trim clip.** Play the clip or drag along the bar, then drag the two markers to the first and last shot, or press **Start here** and **End here**. Leave about half a second before the first shot, so that the app knows what the empty paper looks like. Only this part is searched, and the search takes about as much less time as you cut away. Then press **Find shots**.
-4. **Review shots.** Each shot loops in slow motion with its marker. Accept it, or go to the frame of the hit and click the right spot. Drag the picture to pan, or drag the marker to move it. Remove false hits. To look for missed ones, press **Play clip**. It plays the part you searched, and each marker appears as its shot lands. If a dart hits without one, pause, go back to the frame of the hit, and click where it landed. You can also click an empty part of the timeline. Start with the shots marked "Check this one".
+3. **Trim clip.** Play the clip or drag along the bar, then drag the two markers to the first and last shot, or press **Start here** and **End here**. **Suggest start and end** does this for you: it scans the whole clip quickly at low resolution and sets the markers one second outside the first and last shot it sees. Check that it did not miss one. Leave about half a second before the first shot, so that the app knows what the empty paper looks like. Only this part is searched, and the search takes about as much less time as you cut away. Then press **Find shots**.
+4. **Review shots.** Each shot loops in slow motion with its marker. Accept it, or go to the frame of the hit and click the right spot. Drag the picture to pan, or drag the marker to move it. Remove false hits. To look for missed ones, press **Play clip**. It plays the part you searched, and each marker appears as its shot lands. If a dart hits without one, pause, go back to the frame of the hit, and click where it landed. You can also click an empty part of the timeline. Look closely at shots marked "Check this one", which may not be shots at all. **Undo** takes back markers that were moved, added or removed.
 5. **Shot plot.** Read the group statistics, described below. Tick a shot as an outlier to leave it out, and everything is recalculated. Pick a style and save the picture (PNG) or the table (CSV).
 
 | Statistic | Meaning | Calculation |
@@ -86,8 +86,13 @@ The last three need at least three shots. The 95% CEP assumes a round, normal sp
 | Left, right arrow | Step one frame |
 | Enter | Accept and go to the next shot |
 | Delete or Backspace | Remove the shot |
+| Ctrl+Z | Undo the last marker that was moved, added or removed |
 
 The app saves your work for each clip in the browser (`localStorage`), under the file's name and size. It does not save the video. Clearing the browser's site data deletes this work.
+
+To keep it, press **Save project file** on the Clip page or the plot page. This saves the paper corners, shots, search range and settings as a JSON file, without the video. To carry on, press **Open a project file** and then choose the clip, or drop both on the page together. The app recognizes the clip by its size, so you can rename it.
+
+**Start over** on the Clip page deletes the saved work on the open clip. It cannot be undone, so save a project file first if you may want it back.
 
 ## 4. How the code works
 
@@ -108,6 +113,7 @@ video file
 | `index.html`, `style.css` | The page: all five steps, shown one at a time |
 | `serve.mjs` | Small local web server, reachable only from your computer |
 | `src/app.js` | Shared state, moving between steps, saving and restoring |
+| `src/project.js` | Writes, checks and reads project files |
 | `src/video.js` | Frame-exact video access, and conversion of unsupported clips |
 | `src/paper-view.js` | Step 2: corner handles, paper size |
 | `src/trim-view.js` | Step 3: playback, start and end of the search |
