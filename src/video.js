@@ -5,7 +5,36 @@ import { createFile, DataStream, Endianness } from '../vendor/mp4box/mp4box.all.
 
 export class UnsupportedVideoError extends Error {}
 
-function readHeader(file) {
+/**
+ * Cameras such as GoPro store private notes (udta boxes) in the header that mp4box cannot parse, and
+ * it then rejects the whole file. Returns the file with those boxes marked as free space. Sizes and
+ * offsets stay the same, and nothing is copied except the four-letter names.
+ */
+export async function hideUserData(file) {
+  const found = [];
+  const scan = async (from, end) => {
+    for (let at = from; at + 8 <= end;) {
+      const head = new DataView(await file.slice(at, at + 16).arrayBuffer());
+      const type = String.fromCharCode(...[4, 5, 6, 7].map((i) => head.getUint8(i)));
+      let size = head.getUint32(0), start = 8;
+      if (size === 1 && head.byteLength === 16) { size = Number(head.getBigUint64(8)); start = 16; }
+      if (size === 0) size = end - at;
+      if (size < start || at + size > end) return; // damaged or cut short: leave it to the parser
+      if (type === 'udta') found.push(at + 4);
+      else if (type === 'moov' || type === 'trak') await scan(at + start, at + size);
+      at += size;
+    }
+  };
+  await scan(0, file.size);
+  if (!found.length) return file;
+  const parts = [];
+  let done = 0;
+  for (const at of found) { parts.push(file.slice(done, at), 'free'); done = at + 4; }
+  return new Blob([...parts, file.slice(done)]);
+}
+
+async function readHeader(original) {
+  const file = await hideUserData(original);
   return new Promise((resolve, reject) => {
     const mp4 = createFile();
     let done = false;

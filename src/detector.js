@@ -18,6 +18,11 @@ const LOW = 9; // change needed to belong to a blob (sum over R, G, B)
 const HIGH = 24; // change needed somewhere in the blob
 const BORDER = 0.3; // watched border, as a share of the paper's size
 const BESIDE_GAP = 0.3; // seconds around a normal hit in which sightings beside the paper are ignored
+const TURN_WITHIN = 0.06; // seconds a dart can be in view before it hits
+const FASTER_IN = 1.5; // a dart flies in at least this many times faster than it bounces off
+const SLOWED = 0.8; // below this share of flight speed, a dart is already pushing against the paper
+const FLICKER = 0.05; // changes weaker than this share of a typical dart in the clip are dropped
+const BESIDE_LASTS = 0.5; // seconds. Longer movement beside the paper is not a passing dart
 const SIDES = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 
 /** 3x3 mean of one colour channel of an RGBA image. Edges repeat. */
@@ -63,6 +68,7 @@ function neighbourRange(src, w, h, radius, tmpLo, tmpHi, lo, hi) {
 
 const min = (a, b) => (a < b ? a : b);
 const max = (a, b) => (a > b ? a : b);
+const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 
 export class ShotDetector {
   /**
@@ -217,9 +223,11 @@ export class ShotDetector {
    * `note` is 'beside' when the dart was only caught next to the paper and the position is a guess.
    */
   finish() {
-    const events = this.#group(this.active.filter((f) => f.blobs.length), 'blobs');
+    const events = this.#dropFlicker(this.#group(this.active.filter((f) => f.blobs.length), 'blobs'));
     this.side = SIDES[this.opt.approach] || this.#estimateSide(events);
-    const shots = events.map((t) => this.#toShot(this.side ? this.#followDart(t) : t));
+    const tracks = events.map((t) => (this.side ? this.#followDart(t) : t));
+    this.flightSpeed = this.#flightSpeed(tracks);
+    const shots = tracks.map((t) => this.#toShot(t));
     if (this.side) {
       const near = (f) => events.some((t) =>
         f.time >= t[0].time - BESIDE_GAP && f.time <= t[t.length - 1].time + BESIDE_GAP);
@@ -230,6 +238,26 @@ export class ShotDetector {
       }
     }
     return shots.sort((a, b) => a.time - b.time);
+  }
+
+  /** Noise can pass the limits for a frame or two, but it is far weaker than the darts in the same clip. */
+  #dropFlicker(events) {
+    if (events.length < 5) return events;
+    const strength = events.map((t) => t.reduce((m, f) => max(m, f.main.sum), 0));
+    const least = median(strength) * FLICKER;
+    return events.filter((_, k) => strength[k] >= least);
+  }
+
+  /** Typical speed of darts flying in, or 0 if most shots do not show it, as at 60 fps and below. */
+  #flightSpeed(tracks) {
+    if (!this.side) return 0;
+    const speeds = [];
+    for (const [a, b] of tracks) {
+      if (!b) continue;
+      const step = this.#tip(b.main).reach - this.#tip(a.main).reach;
+      if (step > 0) speeds.push(step / (b.time - a.time));
+    }
+    return speeds.length > tracks.length / 2 ? median(speeds) : 0;
   }
 
   /** Drops changes that are off the dart's line of flight, such as a paper edge that flutters. */
@@ -265,16 +293,30 @@ export class ShotDetector {
     return events;
   }
 
-  /** Darts rebound the way they came, so the average rebound points back at the shooter. */
+  /**
+   * Finds the direction of the shooter. Darts rebound the way they came, so the start of a rebound
+   * points at the shooter. At high frame rates the dart is also seen flying in, up to the frame
+   * where it turns back. That part points away from the shooter and is counted the other way round.
+   */
   #estimateSide(tracks) {
     let vx = 0, vy = 0;
     for (const t of tracks) {
-      for (let k = 1; k < min(t.length, 4); k++) {
+      const steps = [];
+      for (let k = 1; k < t.length; k++) {
         const a = t[k - 1].main, b = t[k].main;
         const dx = b.cx - a.cx, dy = b.cy - a.cy, d = Math.hypot(dx, dy);
-        if (d < 3) continue;
-        vx += dx / d; vy += dy / d;
+        steps.push(d < 3 ? null : [dx / d, dy / d, d / (t[k].time - t[k - 1].time)]);
       }
+      const start = t.length > 1 ? steps.findIndex((s) => s) : -1;
+      if (start < 0) continue;
+      const turn = steps.findIndex((s, k) => s && k > start && t[k].time - t[0].time <= TURN_WITHIN &&
+        s[0] * steps[start][0] + s[1] * steps[start][1] < 0 && steps[start][2] > s[2] * FASTER_IN);
+      const from = max(turn, 0);
+      steps.slice(0, from + 3).forEach((s, k) => {
+        if (!s) return;
+        const sign = k < from ? -1 : 1;
+        vx += sign * s[0]; vy += sign * s[1];
+      });
     }
     const d = Math.hypot(vx, vy);
     return d < 0.5 ? null : [vx / d, vy / d];
@@ -297,11 +339,14 @@ export class ShotDetector {
 
   #toShot(track) {
     // Follow the dart away from the shooter until it turns back. The turning point is the hit.
+    // If the flight itself is visible, stop where the dart loses speed: from there on it is
+    // pushing the paper back, which carries it past the spot it hit.
     const first = track[0];
     let best = { f: first, tip: this.#tip(first.main) };
     for (const f of track.slice(1)) {
       const tip = this.#tip(f.main);
-      if (tip.reach <= best.tip.reach) break;
+      const step = tip.reach - best.tip.reach;
+      if (step <= 0 || step < SLOWED * this.flightSpeed * (f.time - best.f.time)) break;
       best = { f, tip };
     }
     const { f, tip } = best;
@@ -312,11 +357,13 @@ export class ShotDetector {
 
   /** Moves along the dart's path from a sighting beside the paper to the nearest paper edge. */
   #toBesideShot(track) {
-    const { f, tip } = track.slice(0, 2).map((f) => ({ f, tip: this.#tip(f.main) }))
-      .reduce((a, b) => (b.tip.reach > a.tip.reach ? b : a));
+    if (track[track.length - 1].time - track[0].time > BESIDE_LASTS) return null;
     const { w, h, side, mask } = this;
+    const strong = track.slice(0, 2).filter((f) => f.main.sum >= (this.joinDistance[f.main.paper] * 10) ** 2 * 0.05);
+    if (!strong.length) return null;
+    const { f, tip } = strong.map((f) => ({ f, tip: this.#tip(f.main) }))
+      .reduce((a, b) => (b.tip.reach > a.tip.reach ? b : a));
     const size = this.joinDistance[f.main.paper] * 10;
-    if (f.main.sum < size * size * 0.05) return null;
     const crossing = size * 0.4;
     const inset = this.joinDistance[f.main.paper] * 0.6;
     for (let d = 0; d < w + h; d++) {

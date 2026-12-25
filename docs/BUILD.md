@@ -49,7 +49,7 @@ Good footage matters more than any setting in the app.
 
 - Put it on a tripod or a solid surface. It must not move during the clip.
 - Film at a slight angle: out of the line of fire and of rebounding darts, but as close to straight on as you safely can. Keep the whole paper in view, with some space around it. The app also looks for darts just beside the paper.
-- Film at the highest frame rate your camera has, and at least 60 fps. At 30 fps, some darts hit and bounce away between two frames. The detector has been tested with 30 and 60 fps clips, so check the results more closely above that.
+- Film at the highest frame rate your camera has, and at least 60 fps. At 30 fps, some darts hit and bounce away between two frames. The detector has been tested with clips from 30 to 120 fps, so check the results more closely above that.
 - Use bright, even light. It also keeps fast darts sharper.
 
 **While filming**
@@ -136,9 +136,10 @@ Foam darts bounce off and often leave no mark, so the detector looks for the dar
 After the last frame, it turns the blobs into shots:
 
 5. **Split into events.** Blobs less than 0.1 seconds apart belong to the same shot.
-6. **Find the shooter's side.** Darts bounce back the way they came, so the average direction of the bounces points to the shooter. You can also set the side by hand.
-7. **Find the hit.** Follow the tip of the dart until it stops moving away from the shooter. That frame and position are the hit.
-8. **Check beside the paper.** A dart seen only next to the paper gets a guessed position and low confidence, so review flags it.
+6. **Find the shooter's side.** Darts bounce back the way they came, so the average direction of the bounces points to the shooter. At high frame rates the dart is also seen flying in. That part is much faster and points the other way, so it is counted in reverse. You can also set the side by hand.
+7. **Find the hit.** Follow the tip of the dart until it stops moving away from the shooter. That frame and position are the hit. If most shots show the dart flying in, stop at the last frame at full speed instead: after that, the dart is pushing the paper back and is carried past the spot it hit.
+8. **Drop flickers.** Changes far weaker than the typical dart in the clip are left out.
+9. **Check beside the paper.** A dart seen only next to the paper gets a guessed position and low confidence, so review flags it.
 
 ### Undoing the camera angle
 
@@ -164,13 +165,16 @@ The backtest compares the detector with marks made by hand. It needs [ffmpeg](ht
 node tools/backtest.mjs your-clip.mp4 tools/clips/your-clip.json
 ```
 
-The sample footage is not in the repository. These are the results for the three sample clips:
+The sample footage is not in the repository. These are the results for the four sample clips:
 
 | Clip | Shots found | False shots | Median distance from hand mark |
 | --- | --- | --- | --- |
 | `protean` (30 fps) | 15 of 15 | 0 | 0.7 in |
 | `strix-comparison-part-1` (30 fps) | 13 of 15 | 0 | 0.7 in |
 | `strix-followup` (60 fps) | 15 of 15 | 0 | 1.1 in |
+| `strix-gopro-120fps` (120 fps) | 15 of 15 | 0 | 1.1 in |
+
+The marks for the 120 fps clip were read from a picture of the finished plot, which does not say which mark belongs to which shot. They were paired by position, so that distance is a best case.
 
 A few shots were 3 to 9 in off, so do not skip the review step. The settings were developed with these clips, so expect other footage to do somewhat worse.
 

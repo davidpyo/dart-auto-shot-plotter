@@ -18,7 +18,7 @@ function run(darts, { frames = 90, sway = () => 0, options } = {}) {
         let v = onPaper ? 200 : 90;
         if (onPaper && Math.abs(x - 100 - dx) < 4) v = 170; // a strip of tape
         const t = darts[f];
-        if (t && x >= t[0] && x < t[0] + 24 && Math.abs(y - t[1]) < 4) v = 120;
+        if (t && x >= t[0] && x < t[0] + (t[2] ?? 24) && Math.abs(y - t[1]) < 4) v = t[3] ?? 120;
         px.set([v + noise(), v + noise(), v + noise(), 255], (y * W + x) * 4);
       }
     d.push(px, f, f / 60);
@@ -44,4 +44,28 @@ test('a dart seen only beside the paper is flagged as a guess', () => {
   assert.equal(shots.length, 2);
   assert.equal(shots[1].note, 'beside');
   assert.ok(shots[1].x < 160 && shots[1].confidence < 0.5);
+});
+
+test('at a high frame rate, the hit is where the dart turns back, not where it appears', () => {
+  // Two fast frames flying in from the right, the hit, then a slow rebound.
+  const shot = (f, x, y) => Object.fromEntries([[60, -14], [30, -7], [0, 0], [6, -2], [12, -4], [18, -6]]
+    .map(([dx, dy], i) => [f + i, [x + dx, y + dy]]));
+  const shots = run({ ...shot(20, 60, 70), ...shot(50, 70, 120) });
+  assert.deepEqual(shots.map((s) => s.index), [22, 52]);
+  assert.ok(Math.hypot(shots[0].x - 60, shots[0].y - 70) < 5);
+  assert.ok(Math.hypot(shots[1].x - 70, shots[1].y - 120) < 5);
+});
+
+test('a dart that pushes the paper back is marked where it touched the paper', () => {
+  const shot = (f, x, y) => Object.fromEntries([[60, 0], [30, 0], [0, 0], [-10, 0], [-4, 0], [2, 0], [8, 0]]
+    .map(([dx, dy], i) => [f + i, [x + dx, y + dy]]));
+  const shots = run({ ...shot(20, 70, 70), ...shot(50, 80, 120) });
+  assert.deepEqual(shots.map((s) => s.index), [22, 52]);
+  assert.ok(Math.hypot(shots[0].x - 70, shots[0].y - 70) < 5);
+});
+
+test('a faint flicker among real darts is dropped', () => {
+  const darts = Object.assign({}, ...[20, 35, 50, 65, 80].map((f) => hit(f, 60 + f / 2, 60)));
+  assert.equal(run({ ...darts, 95: [70, 120, 6, 186] }, { frames: 110 }).length, 5);
+  assert.equal(run({ 95: [70, 120, 6, 186] }, { frames: 110 }).length, 1); // seen, so it is the comparison that drops it
 });
