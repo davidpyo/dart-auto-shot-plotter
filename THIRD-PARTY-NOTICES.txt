@@ -1,0 +1,56 @@
+Source code and licenses of Dart shot tracker
+=============================================
+
+The app itself is Copyright (C) 2026 davidpyo. It is free software: you can
+redistribute it and change it under the terms of the GNU General Public
+License, version 3 or (at your option) any later version. It comes with NO
+WARRANTY. Full text: LICENSE.txt
+
+Source code of the app: https://github.com/davidpyo/dart-auto-shot-plotter
+
+This app includes the software below. Each part stays under its own license.
+File paths are relative to this file.
+
+
+1. ffmpeg.wasm core 0.13.0 (@ffmpeg/core)
+-----------------------------------------
+Files:    vendor/ffmpeg/ffmpeg-core.js, vendor/ffmpeg/ffmpeg-core.wasm
+License:  GNU General Public License, version 2 or later
+          Full text: vendor/ffmpeg/LICENSE-core-GPL
+Changes:  none, these are the files published on npm
+Purpose:  converts clips that the browser cannot decode
+
+SOURCE CODE. The complete source for these two files, with the build scripts,
+can be downloaded free of charge as ffmpeg-core-0.13.0-source.tar from
+
+  https://github.com/davidpyo/dart-auto-shot-plotter/releases/tag/ffmpeg-core-0.13.0-source
+
+You may copy, change and redistribute the core under the GPL. It comes with
+NO WARRANTY, to the extent permitted by law.
+
+The core contains FFmpeg (https://ffmpeg.org) and these libraries:
+x264, libvpx, LAME, libogg, libtheora, libvorbis, Opus, zlib, libwebp,
+FreeType, FriBidi, HarfBuzz, libass, zimg, dav1d, and the Emscripten runtime.
+Their copyright notices and licenses: vendor/ffmpeg/LICENSES-core-libraries.txt
+
+FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
+This app is not affiliated with or endorsed by the FFmpeg project.
+
+
+2. ffmpeg.wasm wrapper 0.13.0 (@ffmpeg/ffmpeg)
+----------------------------------------------
+Files:    the other .js files in vendor/ffmpeg
+License:  MIT, Copyright (c) 2019 Jerome Wu
+          Full text: vendor/ffmpeg/LICENSE-wrapper-MIT
+Source:   https://github.com/ffmpegwasm/ffmpeg.wasm
+
+
+3. mp4box.js 2.6.0
+------------------
+Files:    vendor/mp4box
+License:  BSD 3-Clause, Copyright (c) 2012 Telecom ParisTech/TSI/MM/GPAC
+          Cyril Concolato
+          Full text: vendor/mp4box/LICENSE
+Changes:  files renamed from .mjs to .js, imports updated to match, and
+          source map comments removed
+Source:   https://github.com/gpac/mp4box.js

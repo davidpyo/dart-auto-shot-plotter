@@ -1,0 +1,4 @@
+# Built site
+_site/
+# Sample footage: large, and it would become public with the repository
+testfootage/

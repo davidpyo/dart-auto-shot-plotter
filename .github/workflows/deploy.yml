@@ -1,0 +1,73 @@
+# Tests every push and pull request. Pushes to main are then published on GitHub Pages.
+# One-time setup: Settings > Pages > Build and deployment > Source: GitHub Actions.
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Must match the release named in THIRD-PARTY-NOTICES.txt.
+  SOURCE_RELEASE: ffmpeg-core-0.13.0-source
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: npm test
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash tools/build-site.sh
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  # The site includes the GPL-licensed ffmpeg core, so its source has to be on offer before the
+  # site goes live. This publishes it once, as a release, and does nothing on later runs.
+  core-source:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: core-source
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish the source of the ffmpeg core
+        run: |
+          if gh release view "$SOURCE_RELEASE" --json assets --jq '.assets[].name' | grep -qx "$SOURCE_RELEASE.tar"; then
+            echo "Already published."
+            exit 0
+          fi
+          bash tools/core-source.sh "$SOURCE_RELEASE.tar"
+          gh release create "$SOURCE_RELEASE" "$SOURCE_RELEASE.tar" --latest=false \
+            --target "$GITHUB_SHA" --title "Source code of ffmpeg core 0.13.0" \
+            --notes "Complete source of vendor/ffmpeg/ffmpeg-core.js and ffmpeg-core.wasm, offered under the GPL. Keep this release for as long as the app is online."
+
+  deploy:
+    needs: [test, build, core-source]
+    runs-on: ubuntu-latest
+    concurrency: pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -32,6 +32,10 @@ Your work on each clip is saved in the browser and comes back when you open the 
 - Use 60 fps or more. At 30 fps some darts hit and leave between two frames.
 - Use footage with no marks drawn on it. Moving or drawn-in marks look like darts.
 
+## Build your own
+
+[docs/BUILD.md](docs/BUILD.md) covers setup, filming, how the code works, testing, and putting your own copy online with GitHub Pages.
+
 ## How detection works
 
 `src/detector.js` compares each frame with the median of the last nine. It ignores changes that a paper shifting by up to 2 pixels would explain. What is left is the dart. The hit is the tip of the dart in the frame where it stops moving away from the shooter. A dart seen only beside the paper is reported with a guessed position and flagged.
@@ -45,7 +49,13 @@ Limits: two darts within 0.1 seconds count as one, and a hit that no frame shows
 
 The backtest compares detection with hand marks. It can read blue dots already drawn into a clip, and hides them from the detector. To add a clip, copy a file in `tools/clips` and change the corners (top left, top right, bottom right, bottom left, in video pixels).
 
+## License
+
+Copyright (C) 2026 davidpyo. This program is free software under the [GNU General Public License](LICENSE.txt), version 3 or later. It comes with no warranty.
+
 ## Included libraries
 
 - mp4box.js 2.6.0 (BSD-3-Clause) reads MP4 and MOV files.
-- ffmpeg.wasm wrapper (MIT) and core 0.13.0 (GPL-2.0-or-later) convert clips the browser cannot decode. If you publish the app, the GPL applies to that part.
+- ffmpeg.wasm wrapper (MIT) and core 0.13.0 (GPL-2.0-or-later) convert clips the browser cannot decode.
+
+If you publish the app, you must also offer the source code of the ffmpeg core. The deploy workflow does this for you. Details are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) and [docs/BUILD.md](docs/BUILD.md#7-licenses).

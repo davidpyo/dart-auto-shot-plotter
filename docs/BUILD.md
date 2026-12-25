@@ -1,0 +1,272 @@
+# Build your own dart shot tracker
+
+This guide takes you from an empty folder to a working shot tracker, on your own computer or online. It also explains how the code works, so you can change it.
+
+You film foam darts hitting a paper target. The app finds each hit, lets you check it in slow motion, and draws a picture of where every shot landed. It runs entirely in the browser, and your footage never leaves your computer.
+
+1. [Run it on your computer](#1-run-it-on-your-computer)
+2. [Set up the target and camera](#2-set-up-the-target-and-camera)
+3. [Make a shot plot](#3-make-a-shot-plot)
+4. [How the code works](#4-how-the-code-works)
+5. [Test and tune detection](#5-test-and-tune-detection)
+6. [Put it online](#6-put-it-online)
+7. [Licenses](#7-licenses)
+8. [Troubleshooting](#8-troubleshooting)
+
+## 1. Run it on your computer
+
+You need:
+
+- [Git](https://git-scm.com), or the "Download ZIP" button on GitHub
+- [Node.js](https://nodejs.org), current LTS version. Python 3 also works if you only want to run the app.
+- A current version of Chrome, Edge, Firefox or Safari
+
+```
+git clone https://github.com/davidpyo/dart-auto-shot-plotter.git
+cd dart-auto-shot-plotter
+node serve.mjs
+```
+
+Open <http://localhost:8080>. There is nothing to install or compile: the libraries are already in `vendor/`, and the browser runs the source files as they are. After a change to the code, reload the page.
+
+- **Other port:** set `PORT` first. PowerShell: `$env:PORT=9000; node serve.mjs`. Mac or Linux: `PORT=9000 node serve.mjs`.
+- **Python instead of Node:** `python -m http.server 8080` (on some systems, `python3`).
+- **Opening `index.html` by double-clicking does not work.** Browsers block JavaScript modules on `file://` pages.
+- **Opening it from another device** needs HTTPS, because browsers only offer the video decoder on `localhost` and secure pages. Use the online version from [section 6](#6-put-it-online) for that.
+
+## 2. Set up the target and camera
+
+Good footage matters more than any setting in the app.
+
+**Target**
+
+- Use plain white paper with visible corners. The app uses the four corners to undo the camera angle.
+- For a larger target, tape sheets together and treat them as one. Four letter sheets, 2 by 2, make 17 by 22 in.
+- Fix the paper so it lies flat. The app allows for a paper that shifts by a pixel or two, not for one that flaps.
+- Measure the target. Every distance in the result depends on the size you enter.
+
+**Camera**
+
+- Put it on a tripod or a solid surface. It must not move during the clip.
+- Place it off to one side, out of the line of fire, with the whole paper in view and some space around it. The app also looks for darts just beside the paper.
+- Film at 60 fps or more. At 30 fps, some darts hit and bounce away between two frames.
+- Use bright, steady light.
+
+**While filming**
+
+- Leave a second of still footage before the first shot.
+- Leave at least half a second between shots. Two hits within 0.1 seconds count as one.
+- Do not draw marks or add overlays to the clip. They look like darts.
+
+MP4 and MOV files work directly. That includes iPhone HEVC clips if the browser can decode them. The app converts anything else on your computer first, which is slow for long clips.
+
+## 3. Make a shot plot
+
+1. **Clip.** Choose the video or drop it on the page.
+2. **Mark paper.** Drag the four handles onto the corners of the paper and enter its real size. A magnifier helps you aim, and the arrow keys nudge the last handle. Add another paper if you shot at several. If only part of the clip matters, set the start and end times. Then press **Find shots**.
+3. **Review shots.** Each shot loops in slow motion with its marker. Accept it, or go to the frame of the hit and click the right spot. Remove false hits. To add a missed one, click an empty part of the timeline, stop on the hit, and click where it landed. Start with the shots marked "Check this one".
+4. **Shot plot.** Pick a style and save the picture (PNG) or the table (CSV).
+
+| Key in review | Action |
+| --- | --- |
+| Space | Play or pause |
+| Left, right arrow | Step one frame |
+| Enter | Accept and go to the next shot |
+| Delete or Backspace | Remove the shot |
+
+The app saves your work for each clip in the browser (`localStorage`), under the file's name and size. It does not save the video. Clearing the browser's site data deletes this work.
+
+## 4. How the code works
+
+The app is plain HTML, CSS and JavaScript modules, with no framework and no build tool.
+
+```
+video file
+  -> video.js            reads the file and decodes numbered frames
+  -> analyze.js          crops each frame to the paper and its surroundings
+  -> analysis-worker.js  runs detector.js outside the page, so the page stays responsive
+  -> review-view.js      you correct the shots
+  -> geometry.js         turns video pixels into inches or centimeters
+  -> plot.js             draws the picture and writes the CSV
+```
+
+| File | Job |
+| --- | --- |
+| `index.html`, `style.css` | The page: all four steps, shown one at a time |
+| `serve.mjs` | Small local web server, reachable only from your computer |
+| `src/app.js` | Shared state, moving between steps, saving and restoring |
+| `src/video.js` | Frame-exact video access, and conversion of unsupported clips |
+| `src/paper-view.js` | Step 2: corner handles, paper size, search range |
+| `src/analyze.js`, `src/analysis-worker.js` | Feed frames to the detector |
+| `src/detector.js` | Finds the hits |
+| `src/review-view.js` | Step 3: slow-motion loop, markers, timeline |
+| `src/geometry.js` | Perspective math and group statistics |
+| `src/plot-view.js`, `src/plot.js` | Step 4: options, drawing, export |
+| `test/` | Automatic tests |
+| `tools/` | Backtest, site build, and source code download for the ffmpeg core |
+| `vendor/` | Included libraries |
+
+### Reading video
+
+A normal `<video>` element cannot reliably show "frame 217", and marking hits depends on exact frames. So `video.js` reads the file's index with mp4box.js and decodes frames with the browser's WebCodecs decoder, each stamped with its number. To reach a frame, it starts at the key frame before it. It also applies the rotation stored by phones, and leaves out frames that were trimmed on an iPhone but are still in the file.
+
+If the browser cannot decode the clip, ffmpeg.wasm makes an H.264 copy in memory. The app loads that 35 MB library only when it is needed.
+
+### Finding hits
+
+Foam darts bounce off and often leave no mark, so the detector looks for the dart itself. For each frame, `detector.js` does the following:
+
+1. **Smooth.** Average each pixel with its neighbors to reduce noise.
+2. **Model the background.** Take the median of up to nine earlier frames. A dart that passes through quickly does not affect it.
+3. **Compare.** A pixel has changed only if its value lies outside the range found within 2 pixels of it in the background. This hides edges that merely shift when the paper sways.
+4. **Group.** Join changed pixels into blobs, drop tiny ones, and reconnect pieces of a dart that tape or a crease has split.
+
+After the last frame, it turns the blobs into shots:
+
+5. **Split into events.** Blobs less than 0.1 seconds apart belong to the same shot.
+6. **Find the shooter's side.** Darts bounce back the way they came, so the average direction of the bounces points to the shooter. You can also set the side by hand.
+7. **Find the hit.** Follow the tip of the dart until it stops moving away from the shooter. That frame and position are the hit.
+8. **Check beside the paper.** A dart seen only next to the paper gets a guessed position and low confidence, so review flags it.
+
+### Undoing the camera angle
+
+The four corners define a homography, the math that maps one flat view onto another. `paperHomography()` maps video pixels to paper units, measured right and down from the top left corner. The same math straightens the photo in the plot.
+
+This is exact only for points on the paper. A dart has thickness and sticks out toward the camera, which is one reason the automatic position can be off.
+
+## 5. Test and tune detection
+
+### Automatic tests
+
+```
+npm test
+```
+
+These use small artificial scenes and need no footage or extra installs.
+
+### Backtest against real footage
+
+The backtest compares the detector with marks made by hand. It needs [ffmpeg](https://ffmpeg.org/download.html) and `ffprobe` on your PATH.
+
+```
+node tools/backtest.mjs your-clip.mp4 tools/clips/your-clip.json
+```
+
+The sample footage is not in the repository. These are the results for the three sample clips:
+
+| Clip | Shots found | False shots | Median distance from hand mark |
+| --- | --- | --- | --- |
+| `protean` (30 fps) | 15 of 15 | 0 | 0.7 in |
+| `strix-comparison-part-1` (30 fps) | 13 of 15 | 0 | 0.7 in |
+| `strix-followup` (60 fps) | 15 of 15 | 0 | 1.1 in |
+
+A few shots were 3 to 9 in off, so do not skip the review step. The settings were developed with these clips, so expect other footage to do somewhat worse.
+
+To add your own clip, create a file like this in `tools/clips`:
+
+```json
+{
+  "corners": [[351, 473], [688, 511], [674, 992], [355, 1004]],
+  "size": [17, 22],
+  "unit": "in",
+  "shots": [{ "frame": 117, "x": 539.6, "y": 621.7 }]
+}
+```
+
+- `corners`: top left, top right, bottom right, bottom left, in video pixels.
+- `shots`: the hits you marked by hand. The app's CSV export gives you `frame`, `video_x_px` and `video_y_px`.
+- `"dots": true` instead of `shots`: reads blue dots already drawn into the clip.
+- `from`, `to` (optional): first and last frame to use.
+- `options` (optional): detector settings to try, such as `{ "sensitivity": 1.5 }`.
+
+### Settings
+
+Try **Sensitivity** and **Darts enter the picture from** in the app first. The rest is at the top of `src/detector.js`:
+
+| Name | Default | Effect |
+| --- | --- | --- |
+| `sensitivity` | 1 | Higher finds fainter darts, and more false ones |
+| `wobble` | 2 | Pixels the paper may shift. Raise it if a swaying paper causes false shots |
+| `minGap` | 0.1 | Seconds of quiet between two shots. Lower it for rapid fire |
+| `approach` | `auto` | Side the darts come from |
+| `HISTORY` | 9 | Frames in the background model |
+| `LOW`, `HIGH` | 9, 24 | Change needed to belong to a dart, and to count as one |
+| `BORDER` | 0.3 | Width of the watched area beside the paper, as a share of its size |
+
+Change one value at a time, and run the backtest on every clip you have. A change that helps one clip can harm another.
+
+## 6. Put it online
+
+The site is a folder of static files. `.github/workflows/deploy.yml` tests it and publishes it on GitHub Pages at no cost for public repositories. "Online" means only the app itself: visitors' footage still stays on their computers.
+
+### First time
+
+1. Fork the repository, or push your copy to a new GitHub repository with a `main` branch.
+2. In the repository, open **Settings > Pages**. Under **Build and deployment**, set **Source** to **GitHub Actions**.
+3. If you forked, open the **Actions** tab and enable workflows.
+4. Push to `main`, or open **Actions > Test and deploy > Run workflow**.
+
+The address is `https://<your-name>.github.io/<repository>/`. It is also shown on the finished run. No tokens or secrets are needed.
+
+### What the workflow does
+
+| Job | Runs on | Job |
+| --- | --- | --- |
+| `test` | Every push to `main` and pull request | `npm test` |
+| `build` | Same | Copies the site's files to `_site` |
+| `core-source` | `main` only | Publishes the ffmpeg core's source code as a release, once. See [Licenses](#7-licenses) |
+| `deploy` | `main` only, after the other three succeed | Publishes `_site` |
+
+If a test fails, the site that is already online stays as it is. To undo a bad release, revert the commit and push.
+
+### Other hosts
+
+Run `bash tools/build-site.sh` (Git Bash on Windows) and upload the `_site` folder to any static host that uses HTTPS. The host must serve `.js` files as JavaScript and accept a 35 MB file. You then have to offer the ffmpeg core's source yourself, as described next.
+
+## 7. Licenses
+
+This is a summary, not legal advice.
+
+| Part | License | What you must do when you publish the app |
+| --- | --- | --- |
+| The app itself | GPL 3.0 or later | Keep the notices, share your changed version under the GPL, and offer its source code |
+| mp4box.js 2.6.0 | BSD 3-Clause | Keep its copyright notice and license |
+| ffmpeg.wasm wrapper 0.13.0 | MIT | Keep its copyright notice and license |
+| ffmpeg.wasm core 0.13.0 | GPL 2.0 or later | Include the GPL text, keep all notices, and offer the exact source code |
+| Libraries inside the core, such as x264 and LAME | GPL, LGPL, BSD and similar | Keep their notices. The core's source must include theirs |
+
+The repository already handles this:
+
+- The license texts are in `vendor/`, and are published with the site.
+- [`THIRD-PARTY-NOTICES.txt`](../THIRD-PARTY-NOTICES.txt) lists every part. The app links to it at the bottom of each page.
+- `tools/core-source.sh` collects the source of the core and its libraries, at the exact versions used. The workflow attaches it to a release named `ffmpeg-core-0.13.0-source` before it deploys. In a fork, the published notices point to the fork's own repository and release.
+- [`LICENSE.txt`](../LICENSE.txt) holds the license of the app itself. If you change the app, keep the original copyright line, add your own, and note that you changed it. Keep your fork public, or offer its source another way.
+
+**Keep** that release, the notices and the link for as long as your copy is online.
+
+Using the app on your own computer without passing it on brings none of these duties. The GitHub Actions and Node.js used for testing are not part of the site.
+
+**Video patents** are separate from copyright licenses. H.264 and HEVC are covered by patents in some countries. If you plan to sell the app or build it into a product, get advice on this.
+
+**Do not want the ffmpeg part?** The app itself stays under the GPL, but you no longer need the source release. Delete `vendor/ffmpeg`, remove `convertToH264` from `src/video.js` and its use in `src/app.js`, and remove the `core-source` job, its entry in `needs`, and sections 1 and 2 of the notices. Clips that the browser cannot decode will then not open.
+
+### Updating the libraries
+
+- **mp4box.js:** run `npm pack mp4box@<version>` and unpack it. Copy `mp4box.all.mjs` and the files it imports from `dist`, rename them to `.js`, and update the import lines.
+- **ffmpeg.wasm:** always update both parts together. Copy `dist/esm/ffmpeg-core.js` and `.wasm` from `@ffmpeg/core`, and the `.js` files in `dist/esm` from `@ffmpeg/ffmpeg`. Then copy the new commits from the `Dockerfile` at that version's tag into `tools/core-source.sh`, including the Emscripten version. Update the version in `THIRD-PARTY-NOTICES.txt` and in `SOURCE_RELEASE` in the workflow, and check `LICENSES-core-libraries.txt` for added or removed libraries.
+
+Afterwards, run the tests, open one clip the browser can decode and one it cannot, and check the notices.
+
+## 8. Troubleshooting
+
+| Problem | Try this |
+| --- | --- |
+| Blank page or no response to buttons | Open the app through `http://localhost:8080`, not as a file |
+| "This browser has no WebCodecs support" | Update the browser. On another device, use the HTTPS address |
+| Opening a clip takes minutes | The browser cannot decode it and is converting it. Try another browser, trim the clip, or set the iPhone to **Settings > Camera > Formats > Most Compatible** |
+| Shots are missed | Raise the sensitivity, check the corners, and film at 60 fps or more |
+| False shots | Lower the sensitivity, fix the paper more firmly, and limit the search to the part with shots |
+| Markers sit at the wrong end of the dart | Set the side the darts enter from by hand |
+| Distances look wrong | Check the paper size, the unit, and that each handle is on the right corner |
+| Pages deploy fails with "Not Found" | Set **Settings > Pages > Source** to **GitHub Actions**, then run the workflow again |
+| The `core-source` job fails | One of the source servers may be down. Run the failed job again |

@@ -14,6 +14,8 @@ nav button { border-color: transparent; background: none; }
 nav button[aria-current] { background: var(--ink); color: #fff; }
 #clip-name { margin: 0 0 0 auto; color: var(--soft); overflow-wrap: anywhere; }
 #notice { margin: 0; padding: 10px 20px; background: var(--amber-bg); color: #5a3600; }
+footer { padding: 10px 20px; font-size: 13px; color: var(--soft); }
+footer a { color: var(--soft); }
 main { flex: 1; padding: 20px; min-width: 0; }
 button, select, input[type=number], input[type=text] {
   font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px;
