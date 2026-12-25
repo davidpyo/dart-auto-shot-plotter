@@ -4,6 +4,12 @@ Turns footage of foam darts hitting a paper target into a shot plot. Everything 
 
 ## Start it
 
+### Online
+
+Open **<https://davidpyo.github.io/dart-auto-shot-plotter/>**. There is nothing to install. The page is only the app: it runs locally in your browser and does not upload your footage, your shots or any other data.
+
+### On your own computer
+
 You need Node.js or Python, only to serve the files to your browser.
 
     node serve.mjs                  # then open http://localhost:8080
