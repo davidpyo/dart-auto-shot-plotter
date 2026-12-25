@@ -1,6 +1,22 @@
 # Dart shot tracker
 
-Turns footage of foam darts hitting a paper target into a shot plot. Everything runs in your browser. No footage leaves your computer.
+Film your darts hitting a paper target, and get a shot plot with accuracy numbers. Everything runs in your browser. No footage leaves your computer.
+
+![Shot plot page: 15 numbered shots on a photo of the paper, with 50% and 95% circles, and tables of group statistics and shot positions](docs/images/shot-plot.jpg)
+
+*Footage by [Flygonial](https://github.com/Flygonial).*
+
+## Why I made this
+
+I wanted a quick way to test how different Nerf accuracy devices perform, with numbers to be able to quantitatively compare. Making a shot plot usually means marking every hit by hand in a video editor, then measuring the result in another program which is more work than I wanted to do repeatedly.
+
+This app does the whole job in one place:
+
+- **Finds the hits for you.** It goes through the footage and marks where each dart landed. You check the shots in slow motion and fix any that are off.
+- **Gives you numbers to compare.** You get the group size, average distance from center, standard deviation radius, and 50% and 95% CEP.
+- **Needs no other software.** There is no video editing. Save the plot as a picture, or the shots as a table.
+
+To compare devices, film one clip for each. Keep the blaster, darts, distance and number of shots the same, then compare the numbers. More shots per clip make the comparison more reliable.
 
 ## Start it
 
@@ -30,6 +46,10 @@ Use a current version of Chrome, Edge, Safari or Firefox. If your browser cannot
    Keys: Space plays and pauses, the arrows step a frame, Enter accepts, Delete removes.
 4. **Shot plot.** See the group size, average distance from center, standard deviation radius, and 50% and 95% CEP. Tick a shot as an outlier to recalculate without it. Save the picture (PNG) or the table (CSV).
 
+The review step, with the dart just after it hit and the marker where it landed:
+
+![Review page: close-up of the paper with a marker, a strip of frames around the hit, a timeline and a list of shots](docs/images/review-shots.jpg)
+
 Your work on each clip is saved in the browser and comes back when you open the same file again.
 
 ## Filming
@@ -58,6 +78,8 @@ Limits: two darts within 0.1 seconds count as one, and a hit that no frame shows
 The backtest compares detection with hand marks. It can read blue dots already drawn into a clip, and hides them from the detector. To add a clip, copy a file in `tools/clips` and change the corners (top left, top right, bottom right, bottom left, in video pixels).
 
 ## Credits
+
+The footage in the screenshots is by [Flygonial](https://github.com/Flygonial). It belongs to them and is not covered by this project's license.
 
 The choice of group statistics follows [FlyPlot](https://github.com/Flygonial/nerf-flyplot) by Flygonial. The code here was written separately.
 
