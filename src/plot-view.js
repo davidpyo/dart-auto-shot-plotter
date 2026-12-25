@@ -1,0 +1,61 @@
+// Step 4: the annotated picture and its export.
+import { cropAround } from './analyze.js';
+import { drawPlot, plotData, toCsv } from './plot.js';
+
+const $ = (id) => document.getElementById(id);
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+export class PlotView {
+  constructor(app) {
+    this.app = app;
+    this.canvas = $('plot-canvas');
+    $('plot-title').oninput = (e) => { app.title = e.target.value; app.save(); this.draw(); };
+    for (const id of ['plot-style', 'plot-numbers', 'plot-stats']) $(id).onchange = () => this.draw();
+    const name = () => `${(app.title || 'shots').replace(/[^\w.-]+/g, '_')}_shot_plot`;
+    $('save-png').onclick = () => this.canvas.toBlob((b) => download(b, `${name()}.png`), 'image/png');
+    $('save-csv').onclick = () => download(new Blob([toCsv(this.data, app.video.times)], { type: 'text/csv' }), `${name()}.csv`);
+  }
+
+  async show() {
+    const { app } = this, { video } = app;
+    $('plot-title').value = app.title;
+    this.still = null;
+    const crop = cropAround(app.papers, video, 0.12);
+    const at = video.frameAt(app.range[0]);
+    try {
+      const [bitmap] = await video.bitmaps(at, at, crop);
+      const ctx = new OffscreenCanvas(crop.w, crop.h).getContext('2d');
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      this.still = { crop, image: ctx.getImageData(0, 0, crop.w, crop.h) };
+      this.data = plotData(app.papers, app.shots);
+      this.draw();
+      this.table();
+    } catch (e) { app.notify(`The plot could not be drawn. ${e.message}`); }
+  }
+
+  draw() {
+    if (!this.still) return;
+    drawPlot(this.canvas, this.data, this.still, {
+      title: this.app.title.trim(), style: $('plot-style').value,
+      numbers: $('plot-numbers').checked, stats: $('plot-stats').checked,
+    });
+    this.canvas.setAttribute('role', 'img');
+    this.canvas.setAttribute('aria-label', `Shot plot with ${this.app.shots.length} shots. The table lists each position.`);
+  }
+
+  table() {
+    const several = this.data.length > 1;
+    const rows = this.data.flatMap((d, k) => d.shots.map((s) => ({ s, k, u: d.paper.unit }))).sort((a, b) => a.s.number - b.s.number);
+    $('plot-table').innerHTML = `<table><thead><tr><th>Shot</th>${several ? '<th>Paper</th>' : ''}<th>From left</th><th>From top</th></tr></thead><tbody>${
+      rows.map(({ s, k, u }) => `<tr><td>${s.number}</td>${several ? `<td>${k + 1}</td>` : ''}<td>${s.at[0].toFixed(1)} ${u}</td><td>${s.at[1].toFixed(1)} ${u}</td></tr>`).join('')
+    }</tbody></table>`;
+  }
+}

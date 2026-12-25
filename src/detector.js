@@ -1,0 +1,335 @@
+// Finds dart impacts in a stream of cropped RGBA frames from a fixed camera.
+//
+// Darts bounce off and often leave no mark, so this looks for the dart itself: a compact
+// blob that differs from the recent background for a few frames. The paper also swings
+// when hit, so a pixel only counts as changed if it falls outside the range of background
+// values within a small neighbourhood. That hides edges which merely moved.
+import { pointInPolygon } from './geometry.js';
+
+export const DEFAULTS = {
+  sensitivity: 1, // higher finds fainter darts, and more false alarms
+  wobble: 2, // pixels the paper may shift without counting as change
+  minGap: 0.1, // seconds of quiet needed between two shots
+  approach: 'auto', // side of the picture darts come from: auto, left, right, up, down
+};
+
+const HISTORY = 9; // background frames kept
+const LOW = 9; // change needed to belong to a blob (sum over R, G, B)
+const HIGH = 24; // change needed somewhere in the blob
+const BORDER = 0.3; // watched border, as a share of the paper's size
+const BESIDE_GAP = 0.3; // seconds around a normal hit in which sightings beside the paper are ignored
+const SIDES = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+
+/** 3x3 mean of one colour channel of an RGBA image. Edges repeat. */
+function blurChannel(rgba, channel, w, h, rows, out) {
+  for (let y = 0; y < h; y++)
+    for (let x = 0, p = y * w * 4 + channel, o = y * w; x < w; x++, p += 4)
+      rows[o + x] = rgba[x ? p - 4 : p] + rgba[p] + rgba[x < w - 1 ? p + 4 : p];
+  for (let y = 0; y < h; y++) {
+    const o = y * w, up = y ? o - w : o, down = y < h - 1 ? o + w : o;
+    for (let x = 0; x < w; x++) out[o + x] = (rows[up + x] + rows[o + x] + rows[down + x]) / 9;
+  }
+}
+
+/** Lowest and highest value within `radius` of every pixel, one axis at a time. */
+function neighbourRange(src, w, h, radius, tmpLo, tmpHi, lo, hi) {
+  tmpLo.set(src);
+  tmpHi.set(src);
+  for (let k = 1; k <= radius; k++)
+    for (let y = 0; y < h; y++) {
+      const o = y * w;
+      for (let x = 0; x < w; x++) {
+        const a = src[o + (x >= k ? x - k : 0)], b = src[o + (x + k < w ? x + k : w - 1)], i = o + x;
+        if (a < tmpLo[i]) tmpLo[i] = a;
+        if (b < tmpLo[i]) tmpLo[i] = b;
+        if (a > tmpHi[i]) tmpHi[i] = a;
+        if (b > tmpHi[i]) tmpHi[i] = b;
+      }
+    }
+  lo.set(tmpLo);
+  hi.set(tmpHi);
+  for (let k = 1; k <= radius; k++)
+    for (let y = 0; y < h; y++) {
+      const o = y * w, u = (y >= k ? y - k : 0) * w, d = (y + k < h ? y + k : h - 1) * w;
+      for (let x = 0; x < w; x++) {
+        const i = o + x;
+        if (tmpLo[u + x] < lo[i]) lo[i] = tmpLo[u + x];
+        if (tmpLo[d + x] < lo[i]) lo[i] = tmpLo[d + x];
+        if (tmpHi[u + x] > hi[i]) hi[i] = tmpHi[u + x];
+        if (tmpHi[d + x] > hi[i]) hi[i] = tmpHi[d + x];
+      }
+    }
+}
+
+const min = (a, b) => (a < b ? a : b);
+const max = (a, b) => (a > b ? a : b);
+
+export class ShotDetector {
+  /**
+   * @param {number} width crop width
+   * @param {number} height crop height
+   * @param {number[][][]} papers corner lists in crop pixels
+   */
+  constructor(width, height, papers, options = {}) {
+    this.w = width;
+    this.h = height;
+    this.papers = papers;
+    this.opt = { ...DEFAULTS, ...options };
+    const n = width * height;
+    this.mask = new Uint8Array(n); // 0 outside, otherwise paper number + 1
+    const areas = papers.map(() => 0);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const k = papers.findIndex((q) => pointInPolygon([x, y], q));
+        if (k >= 0) { this.mask[y * width + x] = k + 1; areas[k]++; }
+      }
+    // A fast dart can be caught only beside the paper, never in front of it. Watch a border too.
+    this.border = new Uint8Array(n);
+    papers.forEach((q, k) => {
+      const c = [0, 1].map((a) => q.reduce((s, p) => s + p[a], 0) / 4);
+      const grown = q.map((p) => [0, 1].map((a) => c[a] + (p[a] - c[a]) * (1 + 2 * BORDER)));
+      for (let i = 0; i < n; i++)
+        if (!this.mask[i] && !this.border[i] && pointInPolygon([i % width, (i / width) | 0], grown)) this.border[i] = k + 1;
+    });
+    this.minArea = areas.map((a) => Math.max(10, a * 0.0005));
+    this.joinDistance = areas.map((a) => Math.sqrt(a) * 0.1);
+    this.history = [];
+    this.bgAge = Infinity;
+    this.lo = [0, 1, 2].map(() => new Uint8Array(n));
+    this.hi = [0, 1, 2].map(() => new Uint8Array(n));
+    this.median = new Uint8Array(n);
+    this.tmpLo = new Uint8Array(n);
+    this.tmpHi = new Uint8Array(n);
+    this.rows = new Uint16Array(n);
+    this.diff = new Uint16Array(n);
+    this.label = new Int32Array(n);
+    this.stack = new Int32Array(n);
+    this.active = [];
+  }
+
+  #rebuildBackground() {
+    const { w, h, history, median } = this;
+    const n = w * h, m = history.length, v = new Uint8Array(m);
+    for (let c = 0; c < 3; c++) {
+      const planes = history.map((f) => f[c]);
+      for (let i = 0; i < n; i++) {
+        for (let k = 0; k < m; k++) {
+          const x = planes[k][i];
+          let j = k;
+          while (j > 0 && v[j - 1] > x) { v[j] = v[j - 1]; j--; }
+          v[j] = x;
+        }
+        median[i] = v[m >> 1];
+      }
+      neighbourRange(median, w, h, this.opt.wobble, this.tmpLo, this.tmpHi, this.lo[c], this.hi[c]);
+    }
+    this.bgAge = 0;
+  }
+
+  /** Feed frames in display order. `time` is in seconds. */
+  push(rgba, index, time) {
+    const { w, h, mask, border, diff } = this;
+    const n = w * h;
+    const planes = [0, 1, 2].map((c) => {
+      const out = new Uint8Array(n);
+      blurChannel(rgba, c, w, h, this.rows, out);
+      return out;
+    });
+    let blobs = [];
+    if (this.history.length >= 3) {
+      if (this.bgAge >= 3) this.#rebuildBackground();
+      this.bgAge++;
+      diff.fill(0);
+      for (let c = 0; c < 3; c++) {
+        const p = planes[c], lo = this.lo[c], hi = this.hi[c];
+        for (let i = 0; i < n; i++) {
+          if (!mask[i] && !border[i]) continue;
+          if (p[i] > hi[i]) diff[i] += p[i] - hi[i];
+          else if (p[i] < lo[i]) diff[i] += lo[i] - p[i];
+        }
+      }
+      this.label.fill(0);
+      blobs = this.#findBlobs(mask);
+      const outside = this.#findBlobs(border);
+      if (blobs.length || outside.length) this.active.push({ index, time, blobs, outside });
+    }
+    this.history.push(planes);
+    if (this.history.length > HISTORY) this.history.shift();
+    return blobs;
+  }
+
+  #findBlobs(mask) {
+    const { w, h, diff, label, stack } = this;
+    const low = LOW / this.opt.sensitivity, high = HIGH / this.opt.sensitivity;
+    const blobs = [];
+    let next = 0;
+    for (let s = 0; s < diff.length; s++) {
+      if (!mask[s] || label[s] || diff[s] < low) continue;
+      next++;
+      const pixels = [], values = [];
+      let top = 0, peak = 0, sum = 0, sx = 0, sy = 0;
+      const box = [w, h, 0, 0];
+      stack[top++] = s;
+      label[s] = next;
+      while (top) {
+        const i = stack[--top], x = i % w, y = (i / w) | 0, d = diff[i];
+        pixels.push(i);
+        values.push(d);
+        peak = max(peak, d);
+        sum += d; sx += d * x; sy += d * y;
+        box[0] = min(box[0], x); box[1] = min(box[1], y); box[2] = max(box[2], x); box[3] = max(box[3], y);
+        for (let yy = max(0, y - 1); yy <= min(h - 1, y + 1); yy++)
+          for (let xx = max(0, x - 1); xx <= min(w - 1, x + 1); xx++) {
+            const j = yy * w + xx;
+            if (mask[j] && !label[j] && diff[j] >= low) { label[j] = next; stack[top++] = j; }
+          }
+      }
+      const paper = mask[s] - 1;
+      if (peak < high || pixels.length < this.minArea[paper]) continue;
+      blobs.push({ paper, area: pixels.length, peak, sum, cx: sx / sum, cy: sy / sum, box, pixels, values });
+    }
+    return this.#joinFragments(blobs);
+  }
+
+  /** Tape or a crease with the dart's colour can cut one dart into pieces. Put them back together. */
+  #joinFragments(blobs) {
+    const joined = [];
+    for (let b of blobs.sort((p, q) => q.sum - p.sum)) {
+      const reach = this.joinDistance[b.paper];
+      const host = joined.find((a) => a.paper === b.paper && b.peak >= a.peak * 0.4 &&
+        max(a.box[0], b.box[0]) - min(a.box[2], b.box[2]) <= reach &&
+        max(a.box[1], b.box[1]) - min(a.box[3], b.box[3]) <= reach / 3);
+      if (!host) { joined.push(b); continue; }
+      const sum = host.sum + b.sum;
+      host.cx = (host.cx * host.sum + b.cx * b.sum) / sum;
+      host.cy = (host.cy * host.sum + b.cy * b.sum) / sum;
+      host.sum = sum;
+      host.area += b.area;
+      host.pixels = host.pixels.concat(b.pixels);
+      host.values = host.values.concat(b.values);
+      host.box = [0, 1, 2, 3].map((k) => (k < 2 ? min : max)(host.box[k], b.box[k]));
+    }
+    return joined;
+  }
+
+  /**
+   * Returns shots as { index, time, x, y, paper, confidence, note } in crop pixels.
+   * `note` is 'beside' when the dart was only caught next to the paper and the position is a guess.
+   */
+  finish() {
+    const events = this.#group(this.active.filter((f) => f.blobs.length), 'blobs');
+    this.side = SIDES[this.opt.approach] || this.#estimateSide(events);
+    const shots = events.map((t) => this.#toShot(this.side ? this.#followDart(t) : t));
+    if (this.side) {
+      const near = (f) => events.some((t) =>
+        f.time >= t[0].time - BESIDE_GAP && f.time <= t[t.length - 1].time + BESIDE_GAP);
+      const beside = this.#group(this.active.filter((f) => f.outside.length && !near(f)), 'outside');
+      for (const t of beside) {
+        const shot = this.#toBesideShot(t);
+        if (shot) shots.push(shot);
+      }
+    }
+    return shots.sort((a, b) => a.time - b.time);
+  }
+
+  /** Drops changes that are off the dart's line of flight, such as a paper edge that flutters. */
+  #followDart(track) {
+    const { side } = this;
+    const across = (b) => b.cx * -side[1] + b.cy * side[0];
+    const start = track.reduce((a, f, i) => (f.main.sum > track[a].main.sum ? i : a), 0); // clearest view of the dart
+    const kept = [track[start]];
+    const extend = (f, neighbour) => {
+      const limit = this.joinDistance[neighbour.paper] * 2.5;
+      const near = f.blobs.filter((b) => b.paper === neighbour.paper && Math.abs(across(b) - across(neighbour)) <= limit);
+      return near.length ? { ...f, main: near.reduce((a, b) => (b.sum > a.sum ? b : a)) } : null;
+    };
+    for (let i = start - 1; i >= 0; i--) {
+      const f = extend(track[i], kept[0].main);
+      if (f) kept.unshift(f);
+    }
+    for (let i = start + 1; i < track.length; i++) {
+      const f = extend(track[i], kept[kept.length - 1].main);
+      if (f) kept.push(f);
+    }
+    return kept;
+  }
+
+  #group(frames, key) {
+    const events = [];
+    for (const f of frames) {
+      const main = f[key].reduce((a, b) => (b.sum > a.sum ? b : a));
+      const last = events[events.length - 1];
+      if (last && f.time - last[last.length - 1].time <= this.opt.minGap) last.push({ ...f, main });
+      else events.push([{ ...f, main }]);
+    }
+    return events;
+  }
+
+  /** Darts rebound the way they came, so the average rebound points back at the shooter. */
+  #estimateSide(tracks) {
+    let vx = 0, vy = 0;
+    for (const t of tracks) {
+      for (let k = 1; k < min(t.length, 4); k++) {
+        const a = t[k - 1].main, b = t[k].main;
+        const dx = b.cx - a.cx, dy = b.cy - a.cy, d = Math.hypot(dx, dy);
+        if (d < 3) continue;
+        vx += dx / d; vy += dy / d;
+      }
+    }
+    const d = Math.hypot(vx, vy);
+    return d < 0.5 ? null : [vx / d, vy / d];
+  }
+
+  /** The end of the dart furthest from the shooter. Faint shadows and blur are left out. */
+  #tip(blob) {
+    const { w, side } = this;
+    if (!side) return { x: blob.cx, y: blob.cy, reach: 0 };
+    const cutValue = blob.peak * 0.2;
+    const solid = blob.pixels.filter((_, k) => blob.values[k] >= cutValue);
+    const reach = solid.map((i) => -((i % w) * side[0] + ((i / w) | 0) * side[1]));
+    const cut = Float64Array.from(reach).sort()[Math.floor(reach.length * 0.93)];
+    let x = 0, y = 0, n = 0;
+    solid.forEach((i, k) => {
+      if (reach[k] >= cut) { x += i % w; y += (i / w) | 0; n++; }
+    });
+    return { x: x / n, y: y / n, reach: cut };
+  }
+
+  #toShot(track) {
+    // Follow the dart away from the shooter until it turns back. The turning point is the hit.
+    const first = track[0];
+    let best = { f: first, tip: this.#tip(first.main) };
+    for (const f of track.slice(1)) {
+      const tip = this.#tip(f.main);
+      if (tip.reach <= best.tip.reach) break;
+      best = { f, tip };
+    }
+    const { f, tip } = best;
+    const score = max(f.main.sum, first.main.sum);
+    return { index: f.index, time: f.time, x: tip.x, y: tip.y, paper: f.main.paper, score,
+      confidence: min(1, score / 10000), note: '' };
+  }
+
+  /** Moves along the dart's path from a sighting beside the paper to the nearest paper edge. */
+  #toBesideShot(track) {
+    const { f, tip } = track.slice(0, 2).map((f) => ({ f, tip: this.#tip(f.main) }))
+      .reduce((a, b) => (b.tip.reach > a.tip.reach ? b : a));
+    const { w, h, side, mask } = this;
+    const size = this.joinDistance[f.main.paper] * 10;
+    if (f.main.sum < size * size * 0.05) return null;
+    const crossing = size * 0.4;
+    const inset = this.joinDistance[f.main.paper] * 0.6;
+    for (let d = 0; d < w + h; d++) {
+      const x = Math.round(tip.x - side[0] * d), y = Math.round(tip.y - side[1] * d);
+      if (x < 0 || y < 0 || x >= w || y >= h) return null;
+      if (mask[y * w + x]) {
+        // A path that only clips a corner of the paper is something else moving nearby.
+        const px = Math.round(x - side[0] * crossing), py = Math.round(y - side[1] * crossing);
+        if (px < 0 || py < 0 || px >= w || py >= h || !mask[py * w + px]) return null;
+        return { index: f.index, time: f.time, x: x - side[0] * inset, y: y - side[1] * inset, paper: f.main.paper,
+          score: f.main.sum, confidence: 0.2, note: 'beside' };
+      }
+    }
+    return null;
+  }
+}

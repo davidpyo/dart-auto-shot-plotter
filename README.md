@@ -1,0 +1,51 @@
+# Dart shot tracker
+
+Turns footage of foam darts hitting a paper target into a shot plot. Everything runs in your browser. No footage leaves your computer.
+
+## Start it
+
+You need Node.js or Python, only to serve the files to your browser.
+
+    node serve.mjs                  # then open http://localhost:8080
+
+or
+
+    python3 -m http.server 8080     # then open http://localhost:8080
+
+There is nothing to install or build. Opening `index.html` directly does not work, because browsers block modules on `file://`.
+
+Use a current version of Chrome, Edge, Safari or Firefox. If your browser cannot decode iPhone HEVC clips, the app converts them on your computer first. A 14 second 1080p60 clip took about a minute.
+
+## Use it
+
+1. **Clip.** Choose the video.
+2. **Mark paper.** Drag the four handles to the corners and set the real size. Add more papers if you have several. Sheets taped together count as one.
+3. **Review shots.** Each shot loops in slow motion with its marker. Click the right spot to move the marker. This also sets the frame you are on as the hit. Click an empty part of the timeline to add a missed shot.
+   Keys: Space plays and pauses, the arrows step a frame, Enter accepts, Delete removes.
+4. **Shot plot.** Save the picture (PNG) or the table (CSV).
+
+Your work on each clip is saved in the browser and comes back when you open the same file again.
+
+## Filming
+
+- Keep the camera still, off to one side, with the whole paper in view.
+- Use 60 fps or more. At 30 fps some darts hit and leave between two frames.
+- Use footage with no marks drawn on it. Moving or drawn-in marks look like darts.
+
+## How detection works
+
+`src/detector.js` compares each frame with the median of the last nine. It ignores changes that a paper shifting by up to 2 pixels would explain. What is left is the dart. The hit is the tip of the dart in the frame where it stops moving away from the shooter. A dart seen only beside the paper is reported with a guessed position and flagged.
+
+Limits: two darts within 0.1 seconds count as one, and a hit that no frame shows cannot be found.
+
+## Tests
+
+    npm test
+    node tools/backtest.mjs your-clip.mp4 tools/clips/protean.json   # needs ffmpeg
+
+The backtest compares detection with hand marks. It can read blue dots already drawn into a clip, and hides them from the detector. To add a clip, copy a file in `tools/clips` and change the corners (top left, top right, bottom right, bottom left, in video pixels).
+
+## Included libraries
+
+- mp4box.js 2.6.0 (BSD-3-Clause) reads MP4 and MOV files.
+- ffmpeg.wasm wrapper (MIT) and core 0.13.0 (GPL-2.0-or-later) convert clips the browser cannot decode. If you publish the app, the GPL applies to that part.
