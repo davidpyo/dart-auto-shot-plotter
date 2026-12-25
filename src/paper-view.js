@@ -7,6 +7,9 @@ const SIZES = [
   ['Four A4 sheets, 2 by 2', 42, 59.4, 'cm'],
 ];
 const LOUPE = 75;
+const AHEAD = 12; // frames decoded at once in the direction the slider moves
+const PREVIEWS = 120; // small frames kept for moving back and forth
+const PREVIEW_SIDE = 640;
 
 export class PaperView {
   constructor(app) {
@@ -17,7 +20,14 @@ export class PaperView {
     this.held = null; // [paper, corner] being dragged or last touched
     this.dragging = false;
     this.request = 0;
-    $('paper-frame').oninput = () => this.loadFrame();
+    this.previews = new Map(); // frame number -> small bitmap, newest last
+    $('paper-frame').oninput = () => { this.showTime(); this.scrub(); };
+    for (const [id, k] of [['start-here', 0], ['end-here', 1]])
+      $(id).onclick = () => {
+        app.range[k] = app.video.times[Number($('paper-frame').value)];
+        this.showRange();
+        app.save();
+      };
     $('add-paper').onclick = () => { this.addPaper(); this.renderList(); this.draw(); this.app.save(); };
     for (const [id, k] of [['range-from', 0], ['range-to', 1]])
       $(id).onchange = (e) => {
@@ -51,12 +61,31 @@ export class PaperView {
     this.held = null;
     $('paper-frame').max = app.video.frameCount - 1;
     $('paper-frame').value = app.video.frameAt(app.range[0]);
-    $('range-from').value = app.range[0].toFixed(1);
-    $('range-to').value = app.range[1].toFixed(1);
+    this.showTime();
+    this.showRange();
     $('sensitivity').value = app.settings.sensitivity;
     $('approach').value = app.settings.approach;
     this.renderList();
     this.loadFrame();
+  }
+
+  hide() {
+    this.request++; // frames still on their way are dropped
+    clearTimeout(this.settle);
+    this.previews.forEach((b) => b.close());
+    this.previews.clear();
+    this.small = null;
+  }
+
+  showTime() {
+    const text = `${this.app.video.times[Number($('paper-frame').value)].toFixed(2)} s`;
+    $('paper-time').textContent = text;
+    $('paper-frame').setAttribute('aria-valuetext', text);
+  }
+
+  showRange() {
+    $('range-from').value = this.app.range[0].toFixed(1);
+    $('range-to').value = this.app.range[1].toFixed(1);
   }
 
   addPaper() {
@@ -108,6 +137,60 @@ export class PaperView {
     }));
   }
 
+  /**
+   * Follows the slider. Only one decode runs at a time and it always goes for the latest position,
+   * showing small frames on the way. The sharp frame is loaded once the slider rests.
+   */
+  async scrub() {
+    this.request++; // a sharp frame still loading is out of date
+    const { video } = this.app;
+    clearTimeout(this.settle);
+    if (this.scrubbing) return;
+    this.scrubbing = true;
+    const wanted = () => Number($('paper-frame').value);
+    const current = () => this.app.step === 'paper' && this.app.video === video;
+    const scale = Math.min(1, PREVIEW_SIDE / Math.max(video.width, video.height));
+    const canvas = new OffscreenCanvas(Math.round(video.width * scale), Math.round(video.height * scale));
+    const ctx = canvas.getContext('2d');
+    let last = this.shown ?? wanted();
+    try {
+      while (current()) {
+        const i = wanted();
+        if (this.previews.has(i)) {
+          this.showPreview(i);
+          last = i;
+          break;
+        }
+        const back = i < last;
+        const from = back ? Math.max(0, i - AHEAD) : i, to = back ? i : Math.min(video.frameCount - 1, i + AHEAD);
+        await video.decode(from, to, (frame, index) => {
+          if (!current()) return;
+          if (!this.previews.has(index)) {
+            video.draw(ctx, frame, undefined, scale);
+            this.previews.set(index, canvas.transferToImageBitmap());
+          }
+          const now = wanted();
+          if (index === now || (back ? index === i : index < now)) this.showPreview(index);
+        });
+        last = i;
+        for (const [k, b] of this.previews) {
+          if (this.previews.size <= PREVIEWS) break;
+          if (b === this.small) continue;
+          b.close(); this.previews.delete(k);
+        }
+      }
+    } catch (e) {
+      if (current()) this.app.notify(`That frame could not be read. ${e.message}`);
+    } finally { this.scrubbing = false; }
+    if (current()) this.settle = setTimeout(() => this.loadFrame(), 150);
+  }
+
+  showPreview(index) {
+    this.small = this.previews.get(index);
+    this.shown = index;
+    this.draw();
+  }
+
   async loadFrame() {
     const id = ++this.request, i = Number($('paper-frame').value), { video } = this.app;
     try {
@@ -115,22 +198,24 @@ export class PaperView {
       if (id !== this.request) return image.close();
       this.image?.close();
       this.image = image;
+      this.small = null;
+      this.shown = i;
       this.draw();
     } catch (e) { this.app.notify(`That frame could not be read. ${e.message}`); }
   }
 
   draw() {
-    const { image, canvas, ctx, app } = this;
+    const { canvas, ctx, app } = this, image = this.small || this.image, { width, height } = app.video;
     if (!image) return;
     const dpr = window.devicePixelRatio || 1;
     const room = canvas.parentElement.clientWidth;
-    const scale = Math.min(room / image.width, Math.max(360, window.innerHeight - 170) / image.height);
-    canvas.style.width = `${image.width * scale}px`;
-    canvas.width = Math.round(image.width * scale * dpr);
-    canvas.height = Math.round(image.height * scale * dpr);
+    const scale = Math.min(room / width, Math.max(360, window.innerHeight - 210) / height);
+    canvas.style.width = `${width * scale}px`;
+    canvas.width = Math.round(width * scale * dpr);
+    canvas.height = Math.round(height * scale * dpr);
     this.scale = scale;
     ctx.scale(dpr, dpr);
-    ctx.drawImage(image, 0, 0, image.width * scale, image.height * scale);
+    ctx.drawImage(image, 0, 0, width * scale, height * scale);
     app.papers.forEach((p, k) => {
       const pts = p.corners.map((c) => [c[0] * scale, c[1] * scale]);
       ctx.beginPath();
@@ -150,14 +235,14 @@ export class PaperView {
   }
 
   drawLoupe() {
-    const { ctx, scale, image, canvas } = this;
+    const { ctx, scale, canvas } = this, image = this.small || this.image, { video } = this.app;
     const [k, i] = this.held, [x, y] = this.app.papers[k].corners[i];
     const w = canvas.width / (window.devicePixelRatio || 1);
     const cx = x * scale > w / 2 ? LOUPE + 10 : w - LOUPE - 10, cy = LOUPE + 10, zoom = Math.max(3, scale * 4);
     ctx.save();
     ctx.beginPath(); ctx.arc(cx, cy, LOUPE, 0, 7); ctx.clip();
     ctx.fillStyle = '#20272b'; ctx.fill();
-    ctx.drawImage(image, cx - x * zoom, cy - y * zoom, image.width * zoom, image.height * zoom);
+    ctx.drawImage(image, cx - x * zoom, cy - y * zoom, video.width * zoom, video.height * zoom);
     ctx.lineWidth = 1; ctx.strokeStyle = '#0a6fcc';
     ctx.beginPath(); ctx.moveTo(cx - LOUPE, cy); ctx.lineTo(cx + LOUPE, cy); ctx.moveTo(cx, cy - LOUPE); ctx.lineTo(cx, cy + LOUPE); ctx.stroke();
     ctx.restore();

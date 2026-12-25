@@ -50,8 +50,9 @@ fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0; padding
 #paper-list fieldset > * + * { margin-top: 8px; }
 details p { margin-bottom: 10px; }
 summary { cursor: pointer; margin-bottom: 8px; }
-.scrub { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
-.scrub input { flex: 1; }
+.scrub { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin-top: 10px; }
+.scrub input { flex: 1 1 180px; }
+#paper-time { min-width: 60px; text-align: right; font-variant-numeric: tabular-nums; }
 #paper-canvas, #review-canvas { cursor: crosshair; }
 
 #strip { display: flex; gap: 4px; margin: 10px 0; overflow-x: auto; padding: 3px; }

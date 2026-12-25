@@ -41,7 +41,14 @@
   <section id="paper" class="split" hidden>
     <div class="stage">
       <canvas id="paper-canvas"></canvas>
-      <label class="scrub">Frame <input type="range" id="paper-frame" min="0" value="0"></label>
+      <div class="scrub">
+        <label for="paper-frame">Move through clip</label>
+        <input type="range" id="paper-frame" min="0" value="0">
+        <output id="paper-time" for="paper-frame"></output>
+        <button id="start-here">Start here</button>
+        <button id="end-here">End here</button>
+      </div>
+      <p class="hint">Find a frame where all four corners are clear. Start here and End here limit the search to that part of the clip.</p>
     </div>
     <aside>
       <p>Drag the four handles onto the corners of the paper. If several sheets are taped together, mark them as one.</p>

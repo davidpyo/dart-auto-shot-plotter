@@ -64,7 +64,7 @@ MP4 and MOV files work directly. That includes iPhone HEVC clips if the browser 
 ## 3. Make a shot plot
 
 1. **Clip.** Choose the video or drop it on the page.
-2. **Mark paper.** Drag the four handles onto the corners of the paper and enter its real size. A magnifier helps you aim, and the arrow keys nudge the last handle. Add another paper if you shot at several. If only part of the clip matters, set the start and end times. Then press **Find shots**.
+2. **Mark paper.** Drag the four handles onto the corners of the paper and enter its real size. A magnifier helps you aim, and the arrow keys nudge the last handle. Add another paper if you shot at several. Drag **Move through clip** to find a frame where the corners are clear. If only part of the clip matters, go to its first and last moment and press **Start here** and **End here**. Then press **Find shots**.
 3. **Review shots.** Each shot loops in slow motion with its marker. Accept it, or go to the frame of the hit and click the right spot. Remove false hits. To add a missed one, click an empty part of the timeline, stop on the hit, and click where it landed. Start with the shots marked "Check this one".
 4. **Shot plot.** Read the group statistics, described below. Tick a shot as an outlier to leave it out, and everything is recalculated. Pick a style and save the picture (PNG) or the table (CSV).
 
