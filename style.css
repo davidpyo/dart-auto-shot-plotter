@@ -69,6 +69,7 @@ summary { cursor: pointer; margin-bottom: 8px; }
 #shot-list .check { color: var(--amber); font-weight: 600; }
 #shot-list:empty { display: none; }
 #plot-table { overflow-x: auto; }
+#plot-table .outlier td:not(:last-child) { color: var(--soft); text-decoration: line-through; }
 #plot-statistics { display: grid; gap: 12px; }
 #plot-statistics th { text-align: left; font-weight: 400; }
 caption { text-align: left; font-weight: 600; padding: 4px 0; }

@@ -53,10 +53,11 @@ export class PlotView {
   }
 
   statistics() {
-    $('plot-statistics').innerHTML = this.data.map(({ paper, stats }, k) => {
+    $('plot-statistics').innerHTML = this.data.map(({ paper, stats, outliers }, k) => {
       const len = (v) => (v === null ? 'needs 3 shots' : `${v.toFixed(1)} ${paper.unit}`);
-      const rows = !stats ? [['Shots', 0]] : [
-        ['Shots', stats.count],
+      const left = outliers ? [['Left out as outliers', outliers]] : [];
+      const rows = !stats ? [['Shots', 0], ...left] : [
+        ['Shots', stats.count], ...left,
         ['Width', len(stats.width)], ['Height', len(stats.height)], ['Widest gap', len(stats.extremeSpread)],
         ['Average distance from center', len(stats.meanRadius)],
         ['Standard deviation radius', len(stats.sdRadius)],
@@ -67,11 +68,27 @@ export class PlotView {
     }).join('');
   }
 
+  /** Leaves a shot out of the statistics, or counts it again. */
+  setOutlier(number, on) {
+    const { app } = this;
+    app.shots[number - 1].outlier = on;
+    app.save();
+    this.data = plotData(app.papers, app.shots);
+    this.draw();
+    this.statistics();
+  }
+
   table() {
     const several = this.data.length > 1;
     const rows = this.data.flatMap((d, k) => d.shots.map((s) => ({ s, k, u: d.paper.unit }))).sort((a, b) => a.s.number - b.s.number);
-    $('plot-table').innerHTML = `<table><thead><tr><th>Shot</th>${several ? '<th>Paper</th>' : ''}<th>From left</th><th>From top</th></tr></thead><tbody>${
-      rows.map(({ s, k, u }) => `<tr><td>${s.number}</td>${several ? `<td>${k + 1}</td>` : ''}<td>${s.at[0].toFixed(1)} ${u}</td><td>${s.at[1].toFixed(1)} ${u}</td></tr>`).join('')
+    $('plot-table').innerHTML = `<table><thead><tr><th>Shot</th>${several ? '<th>Paper</th>' : ''}<th>From left</th><th>From top</th><th>Outlier</th></tr></thead><tbody>${
+      rows.map(({ s, k, u }) => `<tr${s.outlier ? ' class="outlier"' : ''}><td>${s.number}</td>${several ? `<td>${k + 1}</td>` : ''}<td>${s.at[0].toFixed(1)} ${u}</td><td>${s.at[1].toFixed(1)} ${u}</td><td><input type="checkbox" value="${s.number}" aria-label="Leave out shot ${s.number} as an outlier"${s.outlier ? ' checked' : ''}></td></tr>`).join('')
     }</tbody></table>`;
+    $('plot-table').querySelectorAll('input').forEach((box) => {
+      box.onchange = () => {
+        box.closest('tr').classList.toggle('outlier', box.checked);
+        this.setOutlier(Number(box.value), box.checked);
+      };
+    });
   }
 }

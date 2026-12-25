@@ -4,13 +4,14 @@ import { groupStats, homography, paperHomography, project } from './geometry.js'
 const MARK = '#0a7be0';
 const INK = '#1b2226', SOFT = '#55626a', FONT = 'system-ui, sans-serif';
 
-/** Shots with their number and position on the paper, grouped by paper. */
+/** Shots with their number and position on the paper, grouped by paper. Outliers are listed but not counted. */
 export function plotData(papers, shots) {
   return papers.map((paper, k) => {
     const H = paperHomography(paper.corners, paper.width, paper.height);
     const list = shots.map((s, i) => ({ ...s, number: i + 1 })).filter((s) => s.paper === k)
       .map((s) => ({ ...s, at: project(H, [s.x, s.y]) }));
-    return { paper, shots: list, stats: groupStats(list.map((s) => s.at)) };
+    const counted = list.filter((s) => !s.outlier);
+    return { paper, shots: list, outliers: list.length - counted.length, stats: groupStats(counted.map((s) => s.at)) };
   });
 }
 
@@ -40,7 +41,17 @@ function straighten(still, crop, corners, w, h) {
   return canvas;
 }
 
-function marker(g, x, y, number, r) {
+function marker(g, x, y, number, r, outlier) {
+  if (outlier) { // hollow, so it reads as left out
+    g.beginPath(); g.arc(x, y, r - 1, 0, 7);
+    g.fillStyle = 'rgb(255 255 255 / .55)'; g.fill();
+    g.lineWidth = 1.5; g.strokeStyle = SOFT; g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]);
+    if (!number) return;
+    g.fillStyle = SOFT; g.font = `600 ${Math.round(r * 1.1)}px ${FONT}`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(number, x, y + 1);
+    return;
+  }
   g.beginPath(); g.arc(x, y, r, 0, 7);
   g.fillStyle = MARK; g.fill();
   g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke();
@@ -101,8 +112,9 @@ export function drawPlot(canvas, data, still, options) {
   const writeStats = (d, x, y) => {
     g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.font = `19px ${FONT}`;
     const { stats, paper } = d, u = paper.unit;
-    const lines = !stats ? ['No shots'] : [
-      `${stats.count} ${stats.count === 1 ? 'shot' : 'shots'}`,
+    const left = d.outliers ? `, ${d.outliers} left out as ${d.outliers === 1 ? 'an outlier' : 'outliers'}` : '';
+    const lines = !stats ? [`No shots${left}`] : [
+      `${stats.count} ${stats.count === 1 ? 'shot' : 'shots'}${left}`,
       `Group center ${describeCenter(d)} the middle`,
       ...(stats.count > 1 ? [`Size ${stats.width.toFixed(1)} by ${stats.height.toFixed(1)} ${u}, widest gap ${stats.extremeSpread.toFixed(1)} ${u}`] : []),
       ...(stats.count > 1 ? [`Average ${stats.meanRadius.toFixed(1)} ${u} from center${stats.sdRadius === null ? '' : `, SD radius ${stats.sdRadius.toFixed(1)} ${u}`}`] : []),
@@ -148,7 +160,7 @@ export function drawPlot(canvas, data, still, options) {
       const at = (p) => { const [x, y] = project(back, p); return [x0 + (x - crop.x) * k, y0 + (y - crop.y) * k]; };
       circles(d, at, [x0, y0, w, h]);
       if (options.stats && d.stats) centerMark(...at(d.stats.center));
-      for (const s of d.shots) marker(g, x0 + (s.x - crop.x) * k, y0 + (s.y - crop.y) * k, options.numbers && s.number, options.numbers ? Math.max(11, small) : small);
+      for (const s of d.shots) marker(g, x0 + (s.x - crop.x) * k, y0 + (s.y - crop.y) * k, options.numbers && s.number, options.numbers ? Math.max(11, small) : small, s.outlier);
       if (options.stats) {
         let y = y0 + h + 12 + i * (textHeight + caption);
         if (caption) { g.font = `600 21px ${FONT}`; g.fillStyle = INK; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(`Paper ${i + 1}`, x0, y + 24); y += caption; }
@@ -167,15 +179,15 @@ export function drawPlot(canvas, data, still, options) {
     g.lineWidth = 1; g.strokeStyle = '#9aa6ad'; g.strokeRect(x0 + 0.5, y0 + 0.5, w - 1, h - 1);
     circles(d, ([x, y]) => [x0 + x * k, y0 + y * k], [x0, y0, w, h]);
     if (options.stats && d.stats) centerMark(x0 + d.stats.center[0] * k, y0 + d.stats.center[1] * k);
-    for (const s of d.shots) marker(g, x0 + s.at[0] * k, y0 + s.at[1] * k, options.numbers && s.number, options.numbers ? 14 : 10);
+    for (const s of d.shots) marker(g, x0 + s.at[0] * k, y0 + s.at[1] * k, options.numbers && s.number, options.numbers ? 14 : 10, s.outlier);
     if (options.stats) writeStats(d, x0, y0 + h + 12);
     x0 += cols[i] + gap;
   });
 }
 
 export function toCsv(data, times) {
-  const rows = [['shot', 'time_s', 'paper', 'x_from_left', 'y_from_top', 'unit', 'video_x_px', 'video_y_px', 'frame']];
+  const rows = [['shot', 'time_s', 'paper', 'x_from_left', 'y_from_top', 'unit', 'video_x_px', 'video_y_px', 'frame', 'outlier']];
   data.flatMap((d, k) => d.shots.map((s) => [s.number, times[s.frame].toFixed(3), k + 1, s.at[0].toFixed(2), s.at[1].toFixed(2),
-    d.paper.unit, s.x.toFixed(1), s.y.toFixed(1), s.frame])).sort((a, b) => a[0] - b[0]).forEach((r) => rows.push(r));
+    d.paper.unit, s.x.toFixed(1), s.y.toFixed(1), s.frame, s.outlier ? 'yes' : 'no'])).sort((a, b) => a[0] - b[0]).forEach((r) => rows.push(r));
   return rows.map((r) => r.join(',')).join('\n') + '\n';
 }

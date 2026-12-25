@@ -66,7 +66,7 @@ MP4 and MOV files work directly. That includes iPhone HEVC clips if the browser 
 1. **Clip.** Choose the video or drop it on the page.
 2. **Mark paper.** Drag the four handles onto the corners of the paper and enter its real size. A magnifier helps you aim, and the arrow keys nudge the last handle. Add another paper if you shot at several. If only part of the clip matters, set the start and end times. Then press **Find shots**.
 3. **Review shots.** Each shot loops in slow motion with its marker. Accept it, or go to the frame of the hit and click the right spot. Remove false hits. To add a missed one, click an empty part of the timeline, stop on the hit, and click where it landed. Start with the shots marked "Check this one".
-4. **Shot plot.** Read the group statistics, described below. Pick a style and save the picture (PNG) or the table (CSV).
+4. **Shot plot.** Read the group statistics, described below. Tick a shot as an outlier to leave it out, and everything is recalculated. Pick a style and save the picture (PNG) or the table (CSV).
 
 | Statistic | Meaning | Calculation |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ MP4 and MOV files work directly. That includes iPhone HEVC clips if the browser 
 | 50% CEP | Circle that holds half the shots | Median distance to the group center |
 | 95% CEP | Circle expected to hold 95% of shots | 2.448 × standard deviation radius |
 
-The last three need at least three shots. The 95% CEP assumes a round, normal spread. A group that is much wider than it is high, or one with few shots, makes it less reliable. All of them use every shot on the paper. Darts that miss the paper are not counted, so a target that is too small makes a blaster look better than it is.
+The last three need at least three shots. The 95% CEP assumes a round, normal spread. A group that is much wider than it is high, or one with few shots, makes it less reliable. All of them use every shot on the paper that is not ticked as an outlier. Outliers stay on the plot as hollow markers, the picture says how many were left out, and the CSV marks them. Leave a shot out only for a reason, such as a damaged dart or a slip of the hand. Removing shots just because they landed far away makes a blaster look better than it is. Darts that miss the paper are not counted, so a target that is too small makes a blaster look better than it is.
 
 | Key in review | Action |
 | --- | --- |

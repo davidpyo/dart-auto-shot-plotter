@@ -22,7 +22,7 @@ Use a current version of Chrome, Edge, Safari or Firefox. If your browser cannot
 2. **Mark paper.** Drag the four handles to the corners and set the real size. Add more papers if you have several. Sheets taped together count as one.
 3. **Review shots.** Each shot loops in slow motion with its marker. Click the right spot to move the marker. This also sets the frame you are on as the hit. Click an empty part of the timeline to add a missed shot.
    Keys: Space plays and pauses, the arrows step a frame, Enter accepts, Delete removes.
-4. **Shot plot.** See the group size, average distance from center, standard deviation radius, and 50% and 95% CEP. Save the picture (PNG) or the table (CSV).
+4. **Shot plot.** See the group size, average distance from center, standard deviation radius, and 50% and 95% CEP. Tick a shot as an outlier to recalculate without it. Save the picture (PNG) or the table (CSV).
 
 Your work on each clip is saved in the browser and comes back when you open the same file again.
 
