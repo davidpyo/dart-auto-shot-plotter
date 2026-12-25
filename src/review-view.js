@@ -47,7 +47,8 @@ export class ReviewView {
     const { app } = this;
     this.crop = cropAround(app.papers, app.video);
     this.clearCache();
-    if (!app.shots.includes(this.shot)) this.shot = app.shots.find((s) => !s.reviewed) || app.shots[0] || null;
+    // Nothing after this shot: start again from the first one, so that there is somewhere to go on to.
+    if (!app.shots.includes(this.shot) || !this.nextShot()) this.shot = app.shots.find((s) => !s.reviewed) || app.shots[0] || null;
     if (this.shot) this.select(this.shot);
     else this.browse(app.video.frameAt(app.range[0]) + BEFORE);
     this.loop = requestAnimationFrame((t) => this.tick(t));
@@ -122,10 +123,12 @@ export class ReviewView {
     }
   }
 
+  /** The next shot to review or, once all are reviewed, the next one in time. Null at the end. */
   nextShot() {
     const { shots } = this.app;
     const i = shots.indexOf(this.shot);
-    return shots.slice(i + 1).find((s) => !s.reviewed) || shots.slice(0, Math.max(0, i)).find((s) => !s.reviewed) || null;
+    return shots.slice(i + 1).find((s) => !s.reviewed) || shots.slice(0, Math.max(0, i)).find((s) => !s.reviewed) ||
+      (i >= 0 && shots[i + 1]) || null;
   }
 
   /** Chooses the part of the picture to show, in video pixels. */
@@ -262,7 +265,7 @@ export class ReviewView {
   remove() {
     const { shots } = this.app, i = shots.indexOf(this.shot);
     if (i < 0) return;
-    const next = this.nextShot() || shots[i + 1] || shots[i - 1];
+    const next = this.nextShot() || shots[i - 1];
     shots.splice(i, 1);
     this.app.save();
     this.app.updateNav();
@@ -292,7 +295,8 @@ export class ReviewView {
       : this.shot.note === 'beside'
         ? 'The dart was only seen beside the paper, so this position is a guess. Move the marker, or remove the shot if it missed.'
         : 'If the marker is off, go to the frame of the hit and click the right spot.';
-    $('accept').disabled = $('remove').disabled = !this.shot;
+    $('accept').disabled = !this.shot || (this.shot.reviewed && !this.nextShot());
+    $('remove').disabled = !this.shot;
     $('to-plot').disabled = !shots.length;
     $('to-plot').classList.toggle('primary', shots.length > 0 && !left);
     $('shot-list').replaceChildren(...shots.map((s, i) => {
