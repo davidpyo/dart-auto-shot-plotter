@@ -1,9 +1,12 @@
 // Step 4: loop each shot in slow motion, move its marker, remove false hits, add missed ones.
 import { cropAround } from './analyze.js';
+import { FramePreview } from './frame-preview.js';
 
 const $ = (id) => document.getElementById(id);
 const BEFORE = 7, AFTER = 10; // frames shown around a hit
 const STRIP_BEFORE = 3, STRIP_AFTER = 5;
+const GRAB = 16; // screen pixels around the marker in which a drag moves it instead of the picture
+const FLASH = 0.6; // seconds for which a new marker stands out while the whole clip plays
 const BLUE = '#0a8cff';
 
 export class ReviewView {
@@ -12,21 +15,25 @@ export class ReviewView {
     this.canvas = $('review-canvas');
     this.ctx = this.canvas.getContext('2d');
     this.cache = new Map(); // "from-to" -> promise of bitmaps
+    // The whole clip, played to look for missed shots. While `clip` is true no shot is selected.
+    this.preview = new FramePreview(() => this.clipChanged(), (e) => app.notify(`This part of the clip could not be read. ${e.message}`));
     this.reset();
-    $('play').onclick = () => this.setPlaying(!this.playing);
+    $('play').onclick = () => this.toggle();
+    $('play-clip').onclick = () => { if (this.clip) this.leaveClip(); else this.playClip(); };
+    $('clip-speed').onchange = (e) => { this.preview.speed = Number(e.target.value); };
     $('prev-frame').onclick = () => this.step(-1);
     $('next-frame').onclick = () => this.step(1);
     $('closeup').onchange = () => { this.layout(); this.draw(); };
     $('accept').onclick = () => this.accept();
     $('remove').onclick = () => this.remove();
-    this.canvas.onpointerdown = (e) => { this.held = true; this.canvas.setPointerCapture(e.pointerId); this.setPlaying(false); this.place(e); };
-    this.canvas.onpointermove = (e) => { if (this.held) this.place(e); };
-    this.canvas.onpointerup = this.canvas.onpointercancel = () => {
-      if (!this.held) return;
-      this.held = false;
-      this.commit();
-    };
+    this.canvas.onpointerdown = (e) => this.down(e);
+    this.canvas.onpointermove = (e) => this.move(e);
+    this.canvas.onpointerup = (e) => this.up(e);
+    this.canvas.onpointercancel = () => { this.press = null; this.held = false; this.commit(); };
+    $('timeline').onpointerdown = (e) => { if (this.clip) { $('timeline').setPointerCapture(e.pointerId); this.seekTo(e); } };
+    $('timeline').onpointermove = (e) => { if (this.clip && e.buttons & 1) this.seekTo(e); };
     $('timeline').onclick = (e) => {
+      if (this.clip) return;
       const r = $('timeline').getBoundingClientRect(), { video, shots } = this.app;
       const x = e.clientX - r.left;
       const near = shots.map((s) => [Math.abs(this.timeX(video.times[s.frame], r.width) - x), s]).sort((a, b) => a[0] - b[0])[0];
@@ -40,12 +47,15 @@ export class ReviewView {
   reset() {
     this.shot = null;
     this.center = null;
+    this.clip = false;
+    this.clipAt = null; // frame at which the whole clip was left
     this.playing = true;
   }
 
   show() {
     const { app } = this;
     this.crop = cropAround(app.papers, app.video);
+    this.showMode();
     this.clearCache();
     // Nothing after this shot: start again from the first one, so that there is somewhere to go on to.
     if (!app.shots.includes(this.shot) || !this.nextShot()) this.shot = app.shots.find((s) => !s.reviewed) || app.shots[0] || null;
@@ -56,6 +66,9 @@ export class ReviewView {
 
   hide() {
     cancelAnimationFrame(this.loop);
+    this.endClip();
+    this.press = null;
+    this.held = false;
     this.load = null;
     this.clearCache();
   }
@@ -87,6 +100,7 @@ export class ReviewView {
   }
 
   select(shot) {
+    this.endClip();
     this.shot = shot;
     this.setPlaying(true);
     this.open(shot.frame);
@@ -94,13 +108,78 @@ export class ReviewView {
 
   /** Look at a moment that has no shot. */
   browse(frame) {
+    this.endClip();
     this.shot = null;
     this.setPlaying(true);
     this.open(frame);
   }
 
+  /** Plays the part of the clip that was searched, from where it was last left. */
+  playClip() {
+    const { app } = this;
+    this.before = this.shot;
+    this.shot = this.load = this.images = null;
+    this.press = null;
+    this.held = false;
+    this.clip = true;
+    this.setPlaying(false);
+    this.showMode();
+    this.layout();
+    this.frame = this.center = this.clipAt ?? app.video.frameAt(app.range[0]);
+    this.preview.open(app.video, this.frame, this.crop);
+    this.refresh();
+    this.toggle();
+  }
+
+  /** Back to the shots, at the one that was open before. */
+  leaveClip() {
+    const { shots } = this.app;
+    const shot = shots.includes(this.before) ? this.before : shots[0];
+    if (shot) this.select(shot); else this.browse(this.frame);
+  }
+
+  endClip() {
+    if (!this.clip) return;
+    this.clipAt = this.preview.wanted;
+    this.clip = false;
+    this.preview.close();
+    this.showMode();
+  }
+
+  showMode() {
+    const { clip } = this;
+    $('strip').hidden = $('loop-speed').hidden = $('closeup').parentElement.hidden = clip;
+    $('clip-speed').parentElement.hidden = !clip;
+    $('play-clip').textContent = clip ? 'Back to shots' : 'Play clip';
+    $('review-hint').textContent = clip
+      ? 'Drag along the bar to move through the clip.'
+      : 'Drag the picture to pan. Each tick on the bar is a shot. To find a missed one, press Play clip or click an empty part of the bar.';
+  }
+
+  clipChanged() {
+    if (!this.clip) return;
+    this.frame = this.center = this.preview.index;
+    if (this.playing !== !!this.preview.playing) this.setPlaying(!!this.preview.playing);
+    this.draw();
+    this.drawTimeline();
+  }
+
+  seekTo(e) {
+    const r = $('timeline').getBoundingClientRect(), { video } = this.app;
+    this.preview.seek(video.frameAt(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * video.duration));
+    this.setPlaying(false);
+  }
+
+  toggle() {
+    if (!this.clip) return this.setPlaying(!this.playing);
+    if (this.preview.playing) return this.preview.pause();
+    const { video, range } = this.app, [first, end] = range.map((t) => video.frameAt(t));
+    this.preview.play(first, this.preview.wanted > end ? video.frameCount - 1 : end);
+  }
+
   async open(center) {
     this.center = center;
+    this.press = null;
     this.range = this.window(center);
     this.images = null;
     this.frame = this.shot ? center : this.range[0];
@@ -172,6 +251,10 @@ export class ReviewView {
   }
 
   step(d) {
+    if (this.clip) {
+      this.preview.seek(Math.min(this.app.video.frameCount - 1, Math.max(0, this.preview.wanted + d)));
+      return this.setPlaying(false);
+    }
     this.setPlaying(false);
     this.goTo(Math.min(this.range[1], Math.max(this.range[0], this.frame + d)));
   }
@@ -185,8 +268,9 @@ export class ReviewView {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(scale * dpr, 0, 0, scale * dpr, -view.x * scale * dpr, -view.y * scale * dpr);
-    const image = this.images?.[this.frame - this.range[0]];
-    if (image) ctx.drawImage(image, crop.x, crop.y);
+    const image = this.clip ? this.preview.image : this.images?.[this.frame - this.range[0]];
+    if (image) ctx.drawImage(image, crop.x, crop.y, crop.w, crop.h);
+    if (this.clip) this.drawLanded();
     if (shot) {
       // Hollow until the hit frame, then solid, so the marker lands when the dart does.
       const landed = this.frame >= shot.frame, r = 7 / scale;
@@ -197,6 +281,20 @@ export class ReviewView {
     }
     $('frame-label').textContent = `${app.video.times[this.frame].toFixed(2)} s, frame ${this.frame}${shot?.frame === this.frame ? ' (hit)' : ''}`;
     $('strip').querySelectorAll('button').forEach((b) => b.toggleAttribute('aria-current', Number(b.dataset.frame) === this.frame));
+  }
+
+  /** While the whole clip plays, each shot gets its marker when it lands. */
+  drawLanded() {
+    const { ctx, scale, app: { shots, video } } = this;
+    for (const s of shots) {
+      const age = video.times[this.frame] - video.times[s.frame];
+      if (age < 0) continue;
+      const fresh = age < FLASH;
+      ctx.beginPath(); ctx.arc(s.x, s.y, (fresh ? 9 : 5) / scale, 0, 7);
+      if (fresh) { ctx.fillStyle = BLUE; ctx.fill(); }
+      ctx.lineWidth = 3.5 / scale; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.lineWidth = 1.5 / scale; ctx.strokeStyle = BLUE; ctx.stroke();
+    }
   }
 
   /** Still close-ups of the frames around the hit. */
@@ -224,10 +322,60 @@ export class ReviewView {
     $('strip').replaceChildren(...items);
   }
 
-  place(e) {
-    if (!this.images) return;
-    const r = this.canvas.getBoundingClientRect(), { app, view, scale } = this;
-    const x = (e.clientX - r.left) / scale + view.x, y = (e.clientY - r.top) / scale + view.y;
+  /** Position of the pointer in video pixels. */
+  point(e) {
+    const r = this.canvas.getBoundingClientRect(), { view, scale } = this;
+    return [(e.clientX - r.left) / scale + view.x, (e.clientY - r.top) / scale + view.y];
+  }
+
+  /** A click places the marker. A drag moves the marker if it starts on it, and pans the picture if not. */
+  down(e) {
+    if (e.button || this.press) return;
+    if (this.clip) {
+      if (this.preview.playing) return this.preview.pause();
+      if (this.preview.index !== this.preview.wanted) return; // still on the way to that frame
+    } else if (!this.images) return;
+    this.canvas.setPointerCapture(e.pointerId);
+    const [x, y] = this.point(e), { shot, view } = this;
+    const onMarker = shot && Math.hypot(shot.x - x, shot.y - y) * this.scale < GRAB;
+    this.press = {
+      id: e.pointerId, x: e.clientX, y: e.clientY, frame: this.frame, view: { ...view },
+      grab: onMarker ? [shot.x - x, shot.y - y] : null, moved: false,
+    };
+  }
+
+  move(e) {
+    const p = this.press;
+    if (!p || e.pointerId !== p.id) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (!p.moved && Math.hypot(dx, dy) < 4) return;
+    if (p.grab) {
+      if (!p.moved) { this.setPlaying(false); this.frame = p.frame; this.held = true; }
+      const [x, y] = this.point(e);
+      this.place(x + p.grab[0], y + p.grab[1]);
+    } else {
+      const { crop, view } = this, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      view.x = clamp(p.view.x - dx / this.scale, crop.x, crop.x + crop.w - view.w);
+      view.y = clamp(p.view.y - dy / this.scale, crop.y, crop.y + crop.h - view.h);
+      this.draw();
+    }
+    p.moved = true;
+  }
+
+  up(e) {
+    const p = this.press;
+    if (!p || e.pointerId !== p.id) return;
+    this.press = null;
+    this.held = false;
+    if (!p.moved) {
+      if (!this.clip) { this.setPlaying(false); this.frame = p.frame; }
+      this.place(...this.point(e));
+    }
+    this.commit();
+  }
+
+  place(x, y) {
+    const { app } = this;
     const paper = app.paperAt(x, y);
     if (paper < 0) {
       app.notify('Markers can only go on the paper.');
@@ -249,6 +397,7 @@ export class ReviewView {
     this.app.sortShots();
     this.app.save();
     this.app.updateNav();
+    if (this.clip) return this.select(this.shot); // check the new shot in slow motion
     this.buildStrip();
     this.refresh();
     this.draw();
@@ -277,7 +426,7 @@ export class ReviewView {
     const onButton = e.target.matches('button');
     const act = {
       ArrowLeft: () => this.step(-1), ArrowRight: () => this.step(1),
-      ' ': onButton ? null : () => this.setPlaying(!this.playing),
+      ' ': onButton ? null : () => this.toggle(),
       Enter: onButton ? null : () => this.accept(),
       Delete: () => this.remove(), Backspace: () => this.remove(),
     }[e.key];
@@ -290,7 +439,9 @@ export class ReviewView {
     const left = shots.filter((s) => !s.reviewed).length;
     $('review-status').textContent = !shots.length ? 'No shots yet.'
       : left ? `${shots.length} shots found, ${left} left to review.` : `All ${shots.length} shots reviewed.`;
-    $('shot-help').textContent = !this.shot
+    $('shot-help').textContent = this.clip
+      ? 'Each marker appears as its shot lands. If a dart hits without one, pause, go back to the frame of the hit, and click where it landed.'
+      : !this.shot
       ? 'No shot is marked here. If you see a dart hit, stop on that frame and click where it landed.'
       : this.shot.note === 'beside'
         ? 'The dart was only seen beside the paper, so this position is a guess. Move the marker, or remove the shot if it missed.'
@@ -323,7 +474,8 @@ export class ReviewView {
     g.fillStyle = '#eef2f4'; g.fillRect(a, 0, b - a, h);
     if (this.center !== null) {
       const x = this.timeX(app.video.times[this.center], w);
-      g.fillStyle = '#c3dffa'; g.fillRect(x - 6, 0, 12, h);
+      if (this.clip) { g.fillStyle = '#1b2327'; g.fillRect(x - 1, 0, 2, h); }
+      else { g.fillStyle = '#c3dffa'; g.fillRect(x - 6, 0, 12, h); }
     }
     for (const s of app.shots) {
       g.fillStyle = s.reviewed ? '#0a6fcc' : '#55626a';

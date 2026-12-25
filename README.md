@@ -43,7 +43,7 @@ Use a current version of Chrome, Edge, Safari or Firefox. If your browser cannot
 1. **Clip.** Choose the video.
 2. **Mark paper.** Drag the four handles to the corners and set the real size. Add more papers if you have several. Sheets taped together count as one.
 3. **Trim clip.** Play the clip and drag the two markers to the first and last shot. Only that part is searched, which saves time. Then press **Find shots**.
-4. **Review shots.** Each shot loops in slow motion with its marker. Click the right spot to move the marker. This also sets the frame you are on as the hit. Click an empty part of the timeline to add a missed shot.
+4. **Review shots.** Each shot loops in slow motion with its marker. Click the right spot to move the marker. This also sets the frame you are on as the hit. Drag the picture to pan. To look for missed shots, press **Play clip**: each marker appears as its shot lands, so a hit without one was missed. Pause on it and click where it landed.
    Keys: Space plays and pauses, the arrows step a frame, Enter accepts, Delete removes.
 5. **Shot plot.** See the group size, average distance from center, standard deviation radius, and 50% and 95% CEP. Tick a shot as an outlier to recalculate without it. Save the picture (PNG) or the table (CSV).
 

@@ -1,4 +1,4 @@
-// Shows frames of the clip while a slider moves or the clip plays. Used by steps 2 and 3.
+// Shows frames of the clip while a slider moves or the clip plays. Used by steps 2, 3 and 4.
 const AHEAD = 12; // frames decoded at once in the direction the slider moves
 const PREVIEWS = 120; // small frames kept for moving back and forth
 const PREVIEW_SIDE = 640;
@@ -12,14 +12,16 @@ export class FramePreview {
     this.onError = onError;
     this.previews = new Map(); // frame number -> small bitmap, newest last
     this.request = 0;
+    this.speed = 1; // of playback; can change while playing
   }
 
-  /** Bitmap to draw, stretched to the size of the video. Null until the first frame is ready. */
+  /** Bitmap to draw, stretched to the size of the video, or of `crop` if one was given. Null until the first frame is ready. */
   get image() { return this.small || this.full; }
 
-  open(video, index) {
+  open(video, index, crop = { x: 0, y: 0, w: video.width, h: video.height }) {
     this.close();
     this.video = video;
+    this.crop = crop;
     this.session = {};
     this.index = this.wanted = index;
     this.#loadSharp();
@@ -50,9 +52,9 @@ export class FramePreview {
    * frames on the way. The sharp frame is loaded once the position rests.
    */
   async #scrub() {
-    const { video, session } = this;
+    const { video, session, crop } = this;
     const current = () => this.session === session;
-    const [ctx, scale] = canvasFor(video, PREVIEW_SIDE);
+    const [ctx, scale] = canvasFor(crop, PREVIEW_SIDE);
     let last = this.index;
     this.scrubbing = true;
     try {
@@ -64,7 +66,7 @@ export class FramePreview {
         await video.decode(from, to, (frame, index) => {
           if (!current()) return;
           if (!this.previews.has(index)) {
-            video.draw(ctx, frame, undefined, scale);
+            video.draw(ctx, frame, crop, scale);
             this.previews.set(index, ctx.canvas.transferToImageBitmap());
           }
           if (this.playing) return;
@@ -94,7 +96,7 @@ export class FramePreview {
   async #loadSharp() {
     const id = ++this.request, i = this.wanted, { video } = this;
     try {
-      const [image] = await video.bitmaps(i, i, { x: 0, y: 0, w: video.width, h: video.height });
+      const [image] = await video.bitmaps(i, i, this.crop);
       if (id !== this.request) return image.close();
       this.full?.close();
       this.played?.close();
@@ -105,21 +107,23 @@ export class FramePreview {
     } catch (e) { if (id === this.request) this.onError(e); }
   }
 
-  /** Plays at normal speed from the current frame to the end, or from the start if already there. */
-  async play() {
+  /** Plays from the current frame to `last`, or from `first` if already at the end. */
+  async play(first = 0, last = this.video.frameCount - 1) {
     if (this.playing || !this.video) return;
-    const { video } = this, abort = new AbortController(), queue = [];
+    const { video, crop } = this, abort = new AbortController(), queue = [];
     const run = this.playing = { abort, queue, wake: () => {} };
     this.request++;
     clearTimeout(this.settle);
-    const from = this.wanted >= video.frameCount - 1 ? 0 : this.wanted;
-    const [ctx, scale] = canvasFor(video, PLAY_SIDE);
-    let clock = null, done = false; // clock: moment at which the clip's time 0 would have played
+    const from = this.wanted >= last ? first : this.wanted;
+    const [ctx, scale] = canvasFor(crop, PLAY_SIDE);
+    let clock = null, done = false, { speed } = this; // clock: moment at which the clip's time 0 would have played
+    const due = (q) => (video.times[q.index] * 1000) / speed;
     const tick = (now) => {
       if (this.playing !== run) return;
       let next = null;
-      if (clock === null && queue.length) clock = now - video.times[queue[0].index] * 1000;
-      while (queue.length && video.times[queue[0].index] * 1000 <= now - clock) {
+      if (speed !== this.speed) { speed = this.speed; clock = null; }
+      if (clock === null && queue.length) clock = now - due(queue[0]);
+      while (queue.length && due(queue[0]) <= now - clock) {
         next?.image.close();
         next = queue.shift();
       }
@@ -139,8 +143,8 @@ export class FramePreview {
     this.onChange();
     requestAnimationFrame(tick);
     try {
-      await video.decode(from, video.frameCount - 1, (frame, index) => {
-        video.draw(ctx, frame, undefined, scale);
+      await video.decode(from, last, (frame, index) => {
+        video.draw(ctx, frame, crop, scale);
         queue.push({ index, image: ctx.canvas.transferToImageBitmap() });
       }, {
         signal: abort.signal,
@@ -170,8 +174,8 @@ export class FramePreview {
   }
 }
 
-function canvasFor(video, side) {
-  const scale = Math.min(1, side / Math.max(video.width, video.height));
-  const canvas = new OffscreenCanvas(Math.round(video.width * scale), Math.round(video.height * scale));
+function canvasFor({ w, h }, side) {
+  const scale = Math.min(1, side / Math.max(w, h));
+  const canvas = new OffscreenCanvas(Math.round(w * scale), Math.round(h * scale));
   return [canvas.getContext('2d'), scale];
 }

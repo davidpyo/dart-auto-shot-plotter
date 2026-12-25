@@ -66,7 +66,7 @@ MP4 and MOV files work directly. That includes iPhone HEVC clips if the browser 
 1. **Clip.** Choose the video or drop it on the page.
 2. **Mark paper.** Drag the four handles onto the corners of the paper and enter its real size. A magnifier helps you aim, and the arrow keys nudge the last handle. Add another paper if you shot at several. Drag **Move through clip** to find a frame where the corners are clear.
 3. **Trim clip.** Play the clip or drag along the bar, then drag the two markers to the first and last shot, or press **Start here** and **End here**. Leave about half a second before the first shot, so that the app knows what the empty paper looks like. Only this part is searched, and the search takes about as much less time as you cut away. Then press **Find shots**.
-4. **Review shots.** Each shot loops in slow motion with its marker. Accept it, or go to the frame of the hit and click the right spot. Remove false hits. To add a missed one, click an empty part of the timeline, stop on the hit, and click where it landed. Start with the shots marked "Check this one".
+4. **Review shots.** Each shot loops in slow motion with its marker. Accept it, or go to the frame of the hit and click the right spot. Drag the picture to pan, or drag the marker to move it. Remove false hits. To look for missed ones, press **Play clip**. It plays the part you searched, and each marker appears as its shot lands. If a dart hits without one, pause, go back to the frame of the hit, and click where it landed. You can also click an empty part of the timeline. Start with the shots marked "Check this one".
 5. **Shot plot.** Read the group statistics, described below. Tick a shot as an outlier to leave it out, and everything is recalculated. Pick a style and save the picture (PNG) or the table (CSV).
 
 | Statistic | Meaning | Calculation |
@@ -111,10 +111,10 @@ video file
 | `src/video.js` | Frame-exact video access, and conversion of unsupported clips |
 | `src/paper-view.js` | Step 2: corner handles, paper size |
 | `src/trim-view.js` | Step 3: playback, start and end of the search |
-| `src/frame-preview.js` | Plays the clip and follows the slider, for steps 2 and 3 |
+| `src/frame-preview.js` | Plays the clip and follows the slider, for steps 2, 3 and 4 |
 | `src/analyze.js`, `src/analysis-worker.js` | Feed frames to the detector |
 | `src/detector.js` | Finds the hits |
-| `src/review-view.js` | Step 4: slow-motion loop, markers, timeline |
+| `src/review-view.js` | Step 4: slow-motion loop, panning, markers, timeline, playing the clip |
 | `src/geometry.js` | Perspective math and group statistics |
 | `src/plot-view.js`, `src/plot.js` | Step 5: options, drawing, export |
 | `test/` | Automatic tests |

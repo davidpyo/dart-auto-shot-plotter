@@ -107,14 +107,18 @@
         <button id="prev-frame" title="Left arrow">Back a frame</button>
         <button id="play" title="Space">Pause</button>
         <button id="next-frame" title="Right arrow">Forward a frame</button>
-        <label>Speed <select id="speed">
+        <label id="loop-speed">Speed <select id="speed">
           <option value="0.25">1/4</option><option value="0.125">1/8</option>
           <option value="0.0625" selected>1/16</option><option value="0.03125">1/32</option></select></label>
+        <label hidden>Speed <select id="clip-speed">
+          <option value="2">2x</option><option value="1" selected>Normal</option>
+          <option value="0.5">1/2</option><option value="0.25">1/4</option></select></label>
         <label><input type="checkbox" id="closeup" checked> Close-up</label>
         <span id="frame-label"></span>
+        <span class="right"><button id="play-clip">Play clip</button></span>
       </div>
       <canvas id="timeline" height="44" aria-label="Whole clip. Click to go to a moment."></canvas>
-      <p class="hint">Each tick is a shot. Click an empty part of the bar to look for a missed one.</p>
+      <p id="review-hint" class="hint"></p>
     </div>
     <aside>
       <p id="review-status"></p>
