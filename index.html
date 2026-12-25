@@ -28,7 +28,14 @@
       <strong>Choose a clip</strong>
       <span>or drop a video file here. It stays on this computer.</span>
     </label>
-    <p class="hint">Film from a fixed spot, off to one side, with the whole paper in view. 60 fps or more catches the moment of impact far better than 30.</p>
+    <h2>For the best results</h2>
+    <ul>
+      <li><strong>Film at a slight angle.</strong> Stay out of the line of fire, but as close to straight on as you safely can. Keep the camera still, with the whole paper in view.</li>
+      <li><strong>Put the paper on a flat surface,</strong> such as a wall or a board, and fix it so it does not flap.</li>
+      <li><strong>Light it well.</strong> Bright, even light keeps the darts sharp.</li>
+      <li><strong>Use the highest frame rate your camera has.</strong> 60 fps is a good minimum. At 30 fps, some hits fall between two frames.</li>
+      <li><strong>Trim the clip as needed.</strong> Cut it to the shooting before you open it, or set the start and end in the next step.</li>
+    </ul>
   </section>
 
   <section id="paper" class="split" hidden>
@@ -97,9 +104,18 @@
         <option value="plain">Plain with grid</option>
         <option value="camera">As filmed</option></select></label>
       <label><input type="checkbox" id="plot-numbers" checked> Number the shots</label>
-      <label><input type="checkbox" id="plot-stats" checked> Show group size and center</label>
+      <label><input type="checkbox" id="plot-stats" checked> Show group statistics</label>
+      <label><input type="checkbox" id="plot-circles" checked> Draw 50% and 95% circles</label>
       <button id="save-png" class="primary">Save picture</button>
       <button id="save-csv">Save shot table (CSV)</button>
+      <div id="plot-statistics"></div>
+      <details>
+        <summary>What these numbers mean</summary>
+        <p class="hint"><b>Widest gap</b> is the distance between the two shots furthest apart.</p>
+        <p class="hint"><b>Standard deviation radius</b> combines the horizontal and vertical spread. It depends less on a single stray dart than the widest gap does.</p>
+        <p class="hint"><b>50% CEP</b> is the circle around the group center that holds half of your shots.</p>
+        <p class="hint"><b>95% CEP</b> is the circle expected to hold 95 of 100 shots. It is an estimate that assumes an even, round spread, and it gets better with more shots.</p>
+      </details>
       <div id="plot-table"></div>
     </aside>
   </section>

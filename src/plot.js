@@ -65,11 +65,11 @@ function plainPaper(g, x0, y0, w, h, paper) {
  * @param canvas target canvas
  * @param data result of plotData
  * @param still { image: ImageData, crop } an unmarked view of the papers
- * @param options { title, style: 'photo' | 'plain' | 'camera', numbers, stats }
+ * @param options { title, style: 'photo' | 'plain' | 'camera', numbers, stats, circles }
  */
 export function drawPlot(canvas, data, still, options) {
   const pad = 40, gap = 40, top = options.title ? 84 : pad;
-  const line = 27, textHeight = options.stats ? line * 3 + 16 : 0;
+  const line = 27, textHeight = options.stats ? line * 5 + 16 : 0;
   const caption = data.length > 1 ? 34 : 0;
   const camera = options.style === 'camera';
   const g = canvas.getContext('2d');
@@ -85,7 +85,7 @@ export function drawPlot(canvas, data, still, options) {
     });
   }
   // Wide enough for the text under each panel.
-  const cols = panels.map((p) => Math.max(p.w, camera ? 0 : 440));
+  const cols = panels.map((p) => Math.max(p.w, camera ? 0 : 500));
   const height = Math.max(...panels.map((p) => p.h));
   const textBlocks = camera ? data.length : 1;
   canvas.width = Math.max(520, cols.reduce((a, b) => a + b, 0) + gap * (cols.length - 1) + pad * 2);
@@ -103,10 +103,31 @@ export function drawPlot(canvas, data, still, options) {
     const { stats, paper } = d, u = paper.unit;
     const lines = !stats ? ['No shots'] : [
       `${stats.count} ${stats.count === 1 ? 'shot' : 'shots'}`,
-      ...(stats.count > 1 ? [`Widest gap ${stats.extremeSpread.toFixed(1)} ${u}, average ${stats.meanRadius.toFixed(1)} ${u} from group center`] : []),
       `Group center ${describeCenter(d)} the middle`,
+      ...(stats.count > 1 ? [`Size ${stats.width.toFixed(1)} by ${stats.height.toFixed(1)} ${u}, widest gap ${stats.extremeSpread.toFixed(1)} ${u}`] : []),
+      ...(stats.count > 1 ? [`Average ${stats.meanRadius.toFixed(1)} ${u} from center${stats.sdRadius === null ? '' : `, SD radius ${stats.sdRadius.toFixed(1)} ${u}`}`] : []),
+      ...(stats.cep95 === null ? [] : [options.circles
+        ? `95% CEP ${stats.cep95.toFixed(1)} ${u} (solid circle), 50% ${stats.cep50.toFixed(1)} ${u} (dashed)`
+        : `95% CEP ${stats.cep95.toFixed(1)} ${u}, 50% CEP ${stats.cep50.toFixed(1)} ${u}`]),
     ];
     lines.forEach((t, i) => { g.fillStyle = i ? SOFT : INK; g.fillText(t, x, y + line * (i + 1)); });
+  };
+  /** 50% and 95% circles around the group center. `at` maps paper units to the canvas. */
+  const circles = ({ stats }, at, [x, y, w, h]) => {
+    if (!options.circles || !stats || stats.cep95 === null) return;
+    g.save();
+    g.beginPath(); g.rect(x, y, w, h); g.clip();
+    for (const [radius, dash] of [[stats.cep95, []], [stats.cep50, [12, 9]]]) {
+      g.beginPath();
+      for (let i = 0; i < 90; i++) {
+        const a = (i * Math.PI) / 45;
+        g.lineTo(...at([stats.center[0] + radius * Math.cos(a), stats.center[1] + radius * Math.sin(a)]));
+      }
+      g.closePath();
+      g.setLineDash(dash);
+      for (const [width, color] of [[5, 'rgb(255 255 255 / .8)'], [2.5, INK]]) { g.lineWidth = width; g.strokeStyle = color; g.stroke(); }
+    }
+    g.restore();
   };
   const centerMark = (x, y) => {
     for (const [width, color] of [[6, '#fff'], [2.5, INK]]) {
@@ -123,11 +144,10 @@ export function drawPlot(canvas, data, still, options) {
     g.drawImage(tmp, x0, y0, w, h);
     const small = Math.max(7, Math.min(13, ...data.map((d) => Math.hypot(d.paper.corners[1][0] - d.paper.corners[0][0], d.paper.corners[1][1] - d.paper.corners[0][1]) * k * 0.02)));
     data.forEach((d, i) => {
-      if (options.stats && d.stats) {
-        const back = homography([[0, 0], [d.paper.width, 0], [d.paper.width, d.paper.height], [0, d.paper.height]], d.paper.corners);
-        const [cx, cy] = project(back, d.stats.center);
-        centerMark(x0 + (cx - crop.x) * k, y0 + (cy - crop.y) * k);
-      }
+      const back = homography([[0, 0], [d.paper.width, 0], [d.paper.width, d.paper.height], [0, d.paper.height]], d.paper.corners);
+      const at = (p) => { const [x, y] = project(back, p); return [x0 + (x - crop.x) * k, y0 + (y - crop.y) * k]; };
+      circles(d, at, [x0, y0, w, h]);
+      if (options.stats && d.stats) centerMark(...at(d.stats.center));
       for (const s of d.shots) marker(g, x0 + (s.x - crop.x) * k, y0 + (s.y - crop.y) * k, options.numbers && s.number, options.numbers ? Math.max(11, small) : small);
       if (options.stats) {
         let y = y0 + h + 12 + i * (textHeight + caption);
@@ -145,6 +165,7 @@ export function drawPlot(canvas, data, still, options) {
     if (options.style === 'photo') g.drawImage(straighten(still.image, still.crop, d.paper.corners, w, h), x0, y0);
     else plainPaper(g, x0, y0, w, h, d.paper);
     g.lineWidth = 1; g.strokeStyle = '#9aa6ad'; g.strokeRect(x0 + 0.5, y0 + 0.5, w - 1, h - 1);
+    circles(d, ([x, y]) => [x0 + x * k, y0 + y * k], [x0, y0, w, h]);
     if (options.stats && d.stats) centerMark(x0 + d.stats.center[0] * k, y0 + d.stats.center[1] * k);
     for (const s of d.shots) marker(g, x0 + s.at[0] * k, y0 + s.at[1] * k, options.numbers && s.number, options.numbers ? 14 : 10);
     if (options.stats) writeStats(d, x0, y0 + h + 12);

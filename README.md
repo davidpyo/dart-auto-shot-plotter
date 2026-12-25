@@ -22,14 +22,16 @@ Use a current version of Chrome, Edge, Safari or Firefox. If your browser cannot
 2. **Mark paper.** Drag the four handles to the corners and set the real size. Add more papers if you have several. Sheets taped together count as one.
 3. **Review shots.** Each shot loops in slow motion with its marker. Click the right spot to move the marker. This also sets the frame you are on as the hit. Click an empty part of the timeline to add a missed shot.
    Keys: Space plays and pauses, the arrows step a frame, Enter accepts, Delete removes.
-4. **Shot plot.** Save the picture (PNG) or the table (CSV).
+4. **Shot plot.** See the group size, average distance from center, standard deviation radius, and 50% and 95% CEP. Save the picture (PNG) or the table (CSV).
 
 Your work on each clip is saved in the browser and comes back when you open the same file again.
 
 ## Filming
 
-- Keep the camera still, off to one side, with the whole paper in view.
-- Use 60 fps or more. At 30 fps some darts hit and leave between two frames.
+- Film at a slight angle, as close to straight on as you safely can. Keep the camera still, with the whole paper in view.
+- Fix the paper to a flat surface, in bright, even light.
+- Use the highest frame rate your camera has, 60 fps or more. At 30 fps some darts hit and leave between two frames.
+- Trim the clip as needed, or set the start and end in the app.
 - Use footage with no marks drawn on it. Moving or drawn-in marks look like darts.
 
 ## Build your own
@@ -48,6 +50,10 @@ Limits: two darts within 0.1 seconds count as one, and a hit that no frame shows
     node tools/backtest.mjs your-clip.mp4 tools/clips/protean.json   # needs ffmpeg
 
 The backtest compares detection with hand marks. It can read blue dots already drawn into a clip, and hides them from the detector. To add a clip, copy a file in `tools/clips` and change the corners (top left, top right, bottom right, bottom left, in video pixels).
+
+## Credits
+
+The choice of group statistics follows [FlyPlot](https://github.com/Flygonial/nerf-flyplot) by Flygonial. The code here was written separately.
 
 ## License
 

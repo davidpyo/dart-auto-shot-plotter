@@ -17,7 +17,7 @@ export class PlotView {
     this.app = app;
     this.canvas = $('plot-canvas');
     $('plot-title').oninput = (e) => { app.title = e.target.value; app.save(); this.draw(); };
-    for (const id of ['plot-style', 'plot-numbers', 'plot-stats']) $(id).onchange = () => this.draw();
+    for (const id of ['plot-style', 'plot-numbers', 'plot-stats', 'plot-circles']) $(id).onchange = () => this.draw();
     const name = () => `${(app.title || 'shots').replace(/[^\w.-]+/g, '_')}_shot_plot`;
     $('save-png').onclick = () => this.canvas.toBlob((b) => download(b, `${name()}.png`), 'image/png');
     $('save-csv').onclick = () => download(new Blob([toCsv(this.data, app.video.times)], { type: 'text/csv' }), `${name()}.csv`);
@@ -37,6 +37,7 @@ export class PlotView {
       this.still = { crop, image: ctx.getImageData(0, 0, crop.w, crop.h) };
       this.data = plotData(app.papers, app.shots);
       this.draw();
+      this.statistics();
       this.table();
     } catch (e) { app.notify(`The plot could not be drawn. ${e.message}`); }
   }
@@ -45,10 +46,25 @@ export class PlotView {
     if (!this.still) return;
     drawPlot(this.canvas, this.data, this.still, {
       title: this.app.title.trim(), style: $('plot-style').value,
-      numbers: $('plot-numbers').checked, stats: $('plot-stats').checked,
+      numbers: $('plot-numbers').checked, stats: $('plot-stats').checked, circles: $('plot-circles').checked,
     });
     this.canvas.setAttribute('role', 'img');
     this.canvas.setAttribute('aria-label', `Shot plot with ${this.app.shots.length} shots. The table lists each position.`);
+  }
+
+  statistics() {
+    $('plot-statistics').innerHTML = this.data.map(({ paper, stats }, k) => {
+      const len = (v) => (v === null ? 'needs 3 shots' : `${v.toFixed(1)} ${paper.unit}`);
+      const rows = !stats ? [['Shots', 0]] : [
+        ['Shots', stats.count],
+        ['Width', len(stats.width)], ['Height', len(stats.height)], ['Widest gap', len(stats.extremeSpread)],
+        ['Average distance from center', len(stats.meanRadius)],
+        ['Standard deviation radius', len(stats.sdRadius)],
+        ['50% CEP radius', len(stats.cep50)], ['95% CEP radius', len(stats.cep95)],
+      ];
+      return `<table><caption>${this.data.length > 1 ? `Paper ${k + 1} group` : 'Group'}</caption><tbody>${
+        rows.map(([name, value]) => `<tr><th scope="row">${name}</th><td>${value}</td></tr>`).join('')}</tbody></table>`;
+    }).join('');
   }
 
   table() {

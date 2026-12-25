@@ -55,7 +55,12 @@ export function isValidQuad(q) {
 
 export const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-/** Group statistics for points in paper units. */
+const RADIUS_95 = Math.sqrt(-2 * Math.log(0.05)); // 2.448 standard deviations hold 95% of a round normal spread
+
+/**
+ * Group statistics for points in paper units. Those that estimate how a blaster scatters
+ * (sdRadius, cep50, cep95) need three shots and are null below that.
+ */
 export function groupStats(points) {
   if (!points.length) return null;
   const n = points.length;
@@ -68,6 +73,9 @@ export function groupStats(points) {
       if (d > spread) { spread = d; pair = [i, j]; }
     }
   const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  // Average of the horizontal and vertical sample variance. The sum of radii squared covers both.
+  const sdRadius = n < 3 ? null : Math.sqrt(radii.reduce((s, r) => s + r * r, 0) / (2 * (n - 1)));
+  const sorted = [...radii].sort((a, b) => a - b);
   return {
     count: n,
     center,
@@ -76,5 +84,8 @@ export function groupStats(points) {
     extremePair: pair,
     width: Math.max(...xs) - Math.min(...xs),
     height: Math.max(...ys) - Math.min(...ys),
+    sdRadius,
+    cep50: n < 3 ? null : (sorted[(n - 1) >> 1] + sorted[n >> 1]) / 2,
+    cep95: n < 3 ? null : RADIUS_95 * sdRadius,
   };
 }

@@ -42,20 +42,21 @@ Good footage matters more than any setting in the app.
 
 - Use plain white paper with visible corners. The app uses the four corners to undo the camera angle.
 - For a larger target, tape sheets together and treat them as one. Four letter sheets, 2 by 2, make 17 by 22 in.
-- Fix the paper so it lies flat. The app allows for a paper that shifts by a pixel or two, not for one that flaps.
+- Fix the paper to a flat surface, such as a wall or a board. The app allows for a paper that shifts by a pixel or two, not for one that flaps.
 - Measure the target. Every distance in the result depends on the size you enter.
 
 **Camera**
 
 - Put it on a tripod or a solid surface. It must not move during the clip.
-- Place it off to one side, out of the line of fire, with the whole paper in view and some space around it. The app also looks for darts just beside the paper.
-- Film at 60 fps or more. At 30 fps, some darts hit and bounce away between two frames.
-- Use bright, steady light.
+- Film at a slight angle: out of the line of fire and of rebounding darts, but as close to straight on as you safely can. Keep the whole paper in view, with some space around it. The app also looks for darts just beside the paper.
+- Film at the highest frame rate your camera has, and at least 60 fps. At 30 fps, some darts hit and bounce away between two frames. The detector has been tested with 30 and 60 fps clips, so check the results more closely above that.
+- Use bright, even light. It also keeps fast darts sharper.
 
 **While filming**
 
 - Leave a second of still footage before the first shot.
 - Leave at least half a second between shots. Two hits within 0.1 seconds count as one.
+- Trim the clip to the shooting afterwards, or set the start and end in the app. Keep the original frame rate when you export.
 - Do not draw marks or add overlays to the clip. They look like darts.
 
 MP4 and MOV files work directly. That includes iPhone HEVC clips if the browser can decode them. The app converts anything else on your computer first, which is slow for long clips.
@@ -65,7 +66,18 @@ MP4 and MOV files work directly. That includes iPhone HEVC clips if the browser 
 1. **Clip.** Choose the video or drop it on the page.
 2. **Mark paper.** Drag the four handles onto the corners of the paper and enter its real size. A magnifier helps you aim, and the arrow keys nudge the last handle. Add another paper if you shot at several. If only part of the clip matters, set the start and end times. Then press **Find shots**.
 3. **Review shots.** Each shot loops in slow motion with its marker. Accept it, or go to the frame of the hit and click the right spot. Remove false hits. To add a missed one, click an empty part of the timeline, stop on the hit, and click where it landed. Start with the shots marked "Check this one".
-4. **Shot plot.** Pick a style and save the picture (PNG) or the table (CSV).
+4. **Shot plot.** Read the group statistics, described below. Pick a style and save the picture (PNG) or the table (CSV).
+
+| Statistic | Meaning | Calculation |
+| --- | --- | --- |
+| Width, height | Size of the group | Largest minus smallest position |
+| Widest gap | Also called extreme spread | Largest distance between any two shots |
+| Average distance from center | Also called mean radius | Mean distance to the group center |
+| Standard deviation radius | Typical scatter in one direction | √((σx² + σy²) / 2), with sample standard deviations |
+| 50% CEP | Circle that holds half the shots | Median distance to the group center |
+| 95% CEP | Circle expected to hold 95% of shots | 2.448 × standard deviation radius |
+
+The last three need at least three shots. The 95% CEP assumes a round, normal spread. A group that is much wider than it is high, or one with few shots, makes it less reliable. All of them use every shot on the paper. Darts that miss the paper are not counted, so a target that is too small makes a blaster look better than it is.
 
 | Key in review | Action |
 | --- | --- |

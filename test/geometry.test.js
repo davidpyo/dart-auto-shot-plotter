@@ -18,5 +18,16 @@ test('group statistics', () => {
   const s = groupStats([[0, 0], [6, 8], [3, 4]]);
   assert.equal(s.extremeSpread, 10);
   assert.deepEqual(s.center, [3, 4]);
+  assert.equal(s.meanRadius, 10 / 3);
+  assert.deepEqual([s.width, s.height], [6, 8]);
   assert.equal(groupStats([]), null);
+});
+
+test('spread statistics', () => {
+  const s = groupStats([[0, 0], [2, 0], [2, 2], [0, 2]]);
+  assert.ok(Math.abs(s.sdRadius - Math.sqrt(4 / 3)) < 1e-12);
+  assert.ok(Math.abs(s.cep50 - Math.SQRT2) < 1e-12);
+  assert.ok(Math.abs(s.cep95 / s.sdRadius - 2.4477) < 1e-4);
+  const two = groupStats([[0, 0], [1, 1]]);
+  assert.deepEqual([two.sdRadius, two.cep50, two.cep95], [null, null, null]);
 });
