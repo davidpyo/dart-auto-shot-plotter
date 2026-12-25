@@ -67,7 +67,7 @@ Your work on each clip is saved in the browser and comes back when you open the 
 
 ## How detection works
 
-`src/detector.js` compares each frame with the median of the last nine. It ignores changes that a paper shifting by up to 2 pixels would explain. What is left is the dart. The hit is the tip of the dart in the last frame before it bounces back, or before it slows down against the paper if the clip is fast enough to show that. A dart seen only beside the paper is reported with a guessed position and flagged.
+`src/detector.js` compares each frame with the median of the last nine. It ignores changes that a paper shifting by up to 2 pixels would explain. What is left is the dart. The hit is the tip of the dart in the last frame before it bounces back. If the clip is fast enough to show the dart flying in, the hit is worked out between frames, as the point where the path in and the path of the bounce meet. A dart seen only beside the paper is reported with a guessed position and flagged.
 
 Limits: two darts within 0.1 seconds count as one, and a hit that no frame shows cannot be found.
 

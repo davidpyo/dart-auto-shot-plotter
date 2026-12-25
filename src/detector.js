@@ -20,7 +20,8 @@ const BORDER = 0.3; // watched border, as a share of the paper's size
 const BESIDE_GAP = 0.3; // seconds around a normal hit in which sightings beside the paper are ignored
 const TURN_WITHIN = 0.06; // seconds a dart can be in view before it hits
 const FASTER_IN = 1.5; // a dart flies in at least this many times faster than it bounces off
-const SLOWED = 0.8; // below this share of flight speed, a dart is already pushing against the paper
+const FLYING = 0.7; // a dart that covers less than this share of its flight speed has hit since the last frame
+const BOUNCE_FRAMES = 3; // frames after the hit used to follow the bounce
 const FLICKER = 0.05; // changes weaker than this share of a typical dart in the clip are dropped
 const BESIDE_LASTS = 0.5; // seconds. Longer movement beside the paper is not a passing dart
 const SIDES = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
@@ -226,7 +227,7 @@ export class ShotDetector {
     const events = this.#dropFlicker(this.#group(this.active.filter((f) => f.blobs.length), 'blobs'));
     this.side = SIDES[this.opt.approach] || this.#estimateSide(events);
     const tracks = events.map((t) => (this.side ? this.#followDart(t) : t));
-    this.flightSpeed = this.#flightSpeed(tracks);
+    this.flight = this.#flightVelocity(tracks);
     const shots = tracks.map((t) => this.#toShot(t));
     if (this.side) {
       const near = (f) => events.some((t) =>
@@ -248,16 +249,16 @@ export class ShotDetector {
     return events.filter((_, k) => strength[k] >= least);
   }
 
-  /** Typical speed of darts flying in, or 0 if most shots do not show it, as at 60 fps and below. */
-  #flightSpeed(tracks) {
-    if (!this.side) return 0;
-    const speeds = [];
+  /** Typical velocity [x, y] of darts flying in, or null if most shots do not show it, as at 60 fps and below. */
+  #flightVelocity(tracks) {
+    if (!this.side) return null;
+    const steps = [];
     for (const [a, b] of tracks) {
       if (!b) continue;
-      const step = this.#tip(b.main).reach - this.#tip(a.main).reach;
-      if (step > 0) speeds.push(step / (b.time - a.time));
+      const p = this.#tip(a.main), q = this.#tip(b.main), dt = b.time - a.time;
+      if (q.reach > p.reach) steps.push([(q.x - p.x) / dt, (q.y - p.y) / dt]);
     }
-    return speeds.length > tracks.length / 2 ? median(speeds) : 0;
+    return steps.length > tracks.length / 2 ? [0, 1].map((k) => median(steps.map((s) => s[k]))) : null;
   }
 
   /** Drops changes that are off the dart's line of flight, such as a paper edge that flutters. */
@@ -339,20 +340,49 @@ export class ShotDetector {
 
   #toShot(track) {
     // Follow the dart away from the shooter until it turns back. The turning point is the hit.
-    // If the flight itself is visible, stop where the dart loses speed: from there on it is
-    // pushing the paper back, which carries it past the spot it hit.
-    const first = track[0];
+    // If the flight itself is visible, stop at the last frame in which the dart was still flying,
+    // and work out where it met the paper after that.
+    const first = track[0], speed = this.flight ? Math.hypot(...this.flight) : 0;
     let best = { f: first, tip: this.#tip(first.main) };
     for (const f of track.slice(1)) {
       const tip = this.#tip(f.main);
       const step = tip.reach - best.tip.reach;
-      if (step <= 0 || step < SLOWED * this.flightSpeed * (f.time - best.f.time)) break;
+      if (step <= 0 || step < FLYING * speed * (f.time - best.f.time)) break;
       best = { f, tip };
     }
-    const { f, tip } = best;
-    const score = max(f.main.sum, first.main.sum);
+    const score = max(best.f.main.sum, first.main.sum);
+    const { f, tip } = this.#impact(track, best) || best;
     return { index: f.index, time: f.time, x: tip.x, y: tip.y, paper: f.main.paper, score,
       confidence: min(1, score / 10000), note: '' };
+  }
+
+  /**
+   * Works out the hit between two frames. The dart flies in along one line and bounces off along
+   * another, at speeds that are known from the frames around the hit. It touched the paper at the
+   * moment when both lines are at the same place. Returns null if the bounce does not fit.
+   */
+  #impact(track, { f: last, tip }) {
+    if (!this.flight) return null;
+    const after = track.filter((f) => f.time > last.time && f.time - last.time <= TURN_WITHIN).slice(0, BOUNCE_FRAMES);
+    if (after.length < 2) return null;
+    // Straight line through the bounce of the end nearest the paper: position = start + v * time, with time counted from the last flying frame.
+    const n = after.length, ends = after.map((f) => this.#tip(f.main)), times = after.map((f) => f.time - last.time);
+    const mean = times.reduce((s, t) => s + t, 0) / n, spread = times.reduce((s, t) => s + (t - mean) ** 2, 0);
+    const [bx, by] = ['x', 'y'].map((key) => {
+      const middle = ends.reduce((s, p) => s + p[key], 0) / n;
+      const v = ends.reduce((s, p, k) => s + (times[k] - mean) * (p[key] - middle), 0) / spread;
+      return { v, start: middle - v * mean };
+    });
+    const [fx, fy] = this.flight, { side } = this;
+    if (bx.v * side[0] + by.v * side[1] <= 0 || Math.hypot(bx.v, by.v) * FASTER_IN > Math.hypot(fx, fy)) return null;
+    // Moment at which the two are closest, within one frame of the last flying frame.
+    const vx = fx - bx.v, vy = fy - by.v, frame = times[0];
+    const t = max(-frame, min(frame, ((bx.start - tip.x) * vx + (by.start - tip.y) * vy) / (vx * vx + vy * vy)));
+    const inbound = [tip.x + fx * t, tip.y + fy * t], outbound = [bx.start + bx.v * t, by.start + by.v * t];
+    if (Math.hypot(inbound[0] - outbound[0], inbound[1] - outbound[1]) > this.joinDistance[last.main.paper]) return null;
+    const x = (inbound[0] + outbound[0]) / 2, y = (inbound[1] + outbound[1]) / 2;
+    if (this.mask[Math.round(y) * this.w + Math.round(x)] !== last.main.paper + 1) return null;
+    return { f: t > frame / 2 ? after[0] : last, tip: { x, y } };
   }
 
   /** Moves along the dart's path from a sighting beside the paper to the nearest paper edge. */

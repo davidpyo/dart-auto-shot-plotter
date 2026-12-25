@@ -140,7 +140,7 @@ After the last frame, it turns the blobs into shots:
 
 5. **Split into events.** Blobs less than 0.1 seconds apart belong to the same shot.
 6. **Find the shooter's side.** Darts bounce back the way they came, so the average direction of the bounces points to the shooter. At high frame rates the dart is also seen flying in. That part is much faster and points the other way, so it is counted in reverse. You can also set the side by hand.
-7. **Find the hit.** Follow the tip of the dart until it stops moving away from the shooter. That frame and position are the hit. If most shots show the dart flying in, stop at the last frame at full speed instead: after that, the dart is pushing the paper back and is carried past the spot it hit.
+7. **Find the hit.** Follow the tip of the dart until it stops moving away from the shooter. That frame and position are the hit. If most shots show the dart flying in, the hit usually falls between two frames, so it is worked out: the dart flies in along one line and bounces off along another, both at a known speed, and it touched the paper at the moment when the two lines meet. If they do not meet, the position from the last flying frame is used.
 8. **Drop flickers.** Changes far weaker than the typical dart in the clip are left out.
 9. **Check beside the paper.** A dart seen only next to the paper gets a guessed position and low confidence, so review flags it.
 
@@ -175,9 +175,9 @@ The sample footage is not in the repository. These are the results for the four 
 | `protean` (30 fps) | 15 of 15 | 0 | 0.7 in |
 | `strix-comparison-part-1` (30 fps) | 13 of 15 | 0 | 0.7 in |
 | `strix-followup` (60 fps) | 15 of 15 | 0 | 1.1 in |
-| `strix-gopro-120fps` (120 fps) | 15 of 15 | 0 | 1.1 in |
+| `strix-gopro-120fps` (120 fps) | 15 of 15 | 0 | 2.9 in (see below) |
 
-The marks for the 120 fps clip were read from a picture of the finished plot, which does not say which mark belongs to which shot. They were paired by position, so that distance is a best case.
+The marks for the 120 fps clip were read from a picture of the finished plot, which does not say which mark belongs to which shot, so its distance is not a measure of accuracy. On average those marks lie about 2.5 in back toward the shooter, where the dart is still in the air. In the footage, the detected positions match the place where the dart turns around.
 
 A few shots were 3 to 9 in off, so do not skip the review step. The settings were developed with these clips, so expect other footage to do somewhat worse.
 

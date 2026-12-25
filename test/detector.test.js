@@ -56,12 +56,14 @@ test('at a high frame rate, the hit is where the dart turns back, not where it a
   assert.ok(Math.hypot(shots[1].x - 70, shots[1].y - 120) < 5);
 });
 
-test('a dart that pushes the paper back is marked where it touched the paper', () => {
-  const shot = (f, x, y) => Object.fromEntries([[60, 0], [30, 0], [0, 0], [-10, 0], [-4, 0], [2, 0], [8, 0]]
-    .map(([dx, dy], i) => [f + i, [x + dx, y + dy]]));
-  const shots = run({ ...shot(20, 70, 70), ...shot(50, 80, 120) });
-  assert.deepEqual(shots.map((s) => s.index), [22, 52]);
-  assert.ok(Math.hypot(shots[0].x - 70, shots[0].y - 70) < 5);
+test('a hit between two frames is placed where the flight and the bounce meet', () => {
+  // A dart 6 px long flies in at 30 px per frame, hits 0.6 frames after the third one, and bounces off at 6.
+  const shot = (f, x, y) => Object.fromEntries([-2.6, -1.6, -0.6, 0.4, 1.4, 2.4, 3.4].map((t, i) =>
+    [f + i, t < 0 ? [x - 30 * t, y + 12 * t, 6] : [x + 6 * t, y - 2 * t, 6]]));
+  const shots = run({ ...shot(20, 60, 90), ...shot(50, 80, 120) });
+  assert.equal(shots.length, 2);
+  assert.ok(Math.hypot(shots[0].x - 60, shots[0].y - 90) < 4, `${shots[0].x}, ${shots[0].y}`);
+  assert.ok(Math.hypot(shots[1].x - 80, shots[1].y - 120) < 4, `${shots[1].x}, ${shots[1].y}`);
 });
 
 test('a faint flicker among real darts is dropped', () => {
