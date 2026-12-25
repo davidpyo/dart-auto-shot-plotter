@@ -1,4 +1,4 @@
-// Step 3: loop each shot in slow motion, move its marker, remove false hits, add missed ones.
+// Step 4: loop each shot in slow motion, move its marker, remove false hits, add missed ones.
 import { cropAround } from './analyze.js';
 
 const $ = (id) => document.getElementById(id);

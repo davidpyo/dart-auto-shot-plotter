@@ -64,9 +64,10 @@ MP4 and MOV files work directly. That includes iPhone HEVC clips if the browser 
 ## 3. Make a shot plot
 
 1. **Clip.** Choose the video or drop it on the page.
-2. **Mark paper.** Drag the four handles onto the corners of the paper and enter its real size. A magnifier helps you aim, and the arrow keys nudge the last handle. Add another paper if you shot at several. Drag **Move through clip** to find a frame where the corners are clear. If only part of the clip matters, go to its first and last moment and press **Start here** and **End here**. Then press **Find shots**.
-3. **Review shots.** Each shot loops in slow motion with its marker. Accept it, or go to the frame of the hit and click the right spot. Remove false hits. To add a missed one, click an empty part of the timeline, stop on the hit, and click where it landed. Start with the shots marked "Check this one".
-4. **Shot plot.** Read the group statistics, described below. Tick a shot as an outlier to leave it out, and everything is recalculated. Pick a style and save the picture (PNG) or the table (CSV).
+2. **Mark paper.** Drag the four handles onto the corners of the paper and enter its real size. A magnifier helps you aim, and the arrow keys nudge the last handle. Add another paper if you shot at several. Drag **Move through clip** to find a frame where the corners are clear.
+3. **Trim clip.** Play the clip or drag along the bar, then drag the two markers to the first and last shot, or press **Start here** and **End here**. Leave about half a second before the first shot, so that the app knows what the empty paper looks like. Only this part is searched, and the search takes about as much less time as you cut away. Then press **Find shots**.
+4. **Review shots.** Each shot loops in slow motion with its marker. Accept it, or go to the frame of the hit and click the right spot. Remove false hits. To add a missed one, click an empty part of the timeline, stop on the hit, and click where it landed. Start with the shots marked "Check this one".
+5. **Shot plot.** Read the group statistics, described below. Tick a shot as an outlier to leave it out, and everything is recalculated. Pick a style and save the picture (PNG) or the table (CSV).
 
 | Statistic | Meaning | Calculation |
 | --- | --- | --- |
@@ -104,16 +105,18 @@ video file
 
 | File | Job |
 | --- | --- |
-| `index.html`, `style.css` | The page: all four steps, shown one at a time |
+| `index.html`, `style.css` | The page: all five steps, shown one at a time |
 | `serve.mjs` | Small local web server, reachable only from your computer |
 | `src/app.js` | Shared state, moving between steps, saving and restoring |
 | `src/video.js` | Frame-exact video access, and conversion of unsupported clips |
-| `src/paper-view.js` | Step 2: corner handles, paper size, search range |
+| `src/paper-view.js` | Step 2: corner handles, paper size |
+| `src/trim-view.js` | Step 3: playback, start and end of the search |
+| `src/frame-preview.js` | Plays the clip and follows the slider, for steps 2 and 3 |
 | `src/analyze.js`, `src/analysis-worker.js` | Feed frames to the detector |
 | `src/detector.js` | Finds the hits |
-| `src/review-view.js` | Step 3: slow-motion loop, markers, timeline |
+| `src/review-view.js` | Step 4: slow-motion loop, markers, timeline |
 | `src/geometry.js` | Perspective math and group statistics |
-| `src/plot-view.js`, `src/plot.js` | Step 4: options, drawing, export |
+| `src/plot-view.js`, `src/plot.js` | Step 5: options, drawing, export |
 | `test/` | Automatic tests |
 | `tools/` | Backtest, site build, and source code download for the ffmpeg core |
 | `vendor/` | Included libraries |

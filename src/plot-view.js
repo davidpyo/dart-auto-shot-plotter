@@ -1,4 +1,4 @@
-// Step 4: the annotated picture and its export.
+// Step 5: the annotated picture and its export.
 import { cropAround } from './analyze.js';
 import { drawPlot, plotData, toCsv } from './plot.js';
 

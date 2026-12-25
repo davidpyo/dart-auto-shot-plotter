@@ -3,6 +3,7 @@ import { analyze } from './analyze.js';
 import { isValidQuad, pointInPolygon } from './geometry.js';
 import { DEFAULTS } from './detector.js';
 import { PaperView } from './paper-view.js';
+import { TrimView } from './trim-view.js';
 import { ReviewView } from './review-view.js';
 import { PlotView } from './plot-view.js';
 
@@ -43,7 +44,7 @@ const app = {
   },
 
   go(step) {
-    for (const id of ['clip', 'paper', 'review', 'plot']) $(id).hidden = id !== step;
+    for (const id of ['clip', 'paper', 'trim', 'review', 'plot']) $(id).hidden = id !== step;
     views[app.step]?.hide?.();
     app.step = step;
     app.updateNav();
@@ -51,7 +52,7 @@ const app = {
   },
 
   updateNav() {
-    const open = { clip: true, paper: !!app.video, review: !!app.video && app.searched, plot: !!app.video && app.shots.length > 0 };
+    const open = { clip: true, paper: !!app.video, trim: !!app.video, review: !!app.video && app.searched, plot: !!app.video && app.shots.length > 0 };
     document.querySelectorAll('nav button').forEach((b) => {
       b.disabled = !open[b.dataset.step];
       b.toggleAttribute('aria-current', b.dataset.step === app.step);
@@ -60,7 +61,7 @@ const app = {
 };
 
 const storageKey = (f) => `shot-tracker:${f.name}:${f.size}`;
-const views = { paper: new PaperView(app), review: new ReviewView(app), plot: new PlotView(app) };
+const views = { paper: new PaperView(app), trim: new TrimView(app), review: new ReviewView(app), plot: new PlotView(app) };
 
 async function load(file) {
   if (!file) return;
@@ -92,9 +93,11 @@ async function load(file) {
 }
 
 $('find').onclick = async () => {
+  const fixPaper = (text) => { app.go('paper'); app.notify(text); };
+  if (!app.papers.length) return fixPaper('Mark the corners of the paper first.');
   if (!app.papers.every((p) => isValidQuad(p.corners)))
-    return app.notify('The corner handles are crossed. Put each one on the corner it is named for.');
-  if (!app.papers.every((p) => p.width > 0 && p.height > 0)) return app.notify('Enter the width and height of the paper.');
+    return fixPaper('The corner handles are crossed. Put each one on the corner it is named for.');
+  if (!app.papers.every((p) => p.width > 0 && p.height > 0)) return fixPaper('Enter the width and height of the paper.');
   const [a, b] = app.range;
   if (!(b > a)) return app.notify('The end of the search range must come after its start.');
   if (app.shots.length && !confirm('Search again? This replaces the shots you have now.')) return;
@@ -120,5 +123,6 @@ drop.addEventListener('dragover', () => drop.classList.add('over'));
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', (e) => { drop.classList.remove('over'); load(e.dataTransfer.files[0]); });
 document.querySelectorAll('nav button').forEach((b) => { b.onclick = () => app.go(b.dataset.step); });
+$('to-trim').onclick = () => app.go('trim');
 $('to-plot').onclick = () => app.go('plot');
 app.go('clip');

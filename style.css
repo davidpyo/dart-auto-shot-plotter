@@ -55,6 +55,16 @@ summary { cursor: pointer; margin-bottom: 8px; }
 #paper-time { min-width: 60px; text-align: right; font-variant-numeric: tabular-nums; }
 #paper-canvas, #review-canvas { cursor: crosshair; }
 
+#trim-bar { --from: 0; --to: 1; --at: 0; position: relative; height: 44px; margin: 14px 14px 10px; cursor: pointer; touch-action: none; user-select: none; }
+#trim-bar > div { position: absolute; }
+#trim-bar .track { inset: 14px 0; border-radius: 4px; background: var(--line); pointer-events: none; }
+#trim-bar .chosen { top: 8px; bottom: 8px; left: calc(var(--from) * 100%); right: calc(100% - var(--to) * 100%); background: #b5d6f5; pointer-events: none; }
+#trim-bar .playhead { top: 0; bottom: 0; left: calc(var(--at) * 100% - 1.5px); width: 3px; background: var(--ink); border-radius: 2px; pointer-events: none; }
+#trim-bar .marker { top: 3px; bottom: 3px; width: 14px; background: var(--blue); cursor: ew-resize; }
+#trim-bar .marker[data-k="0"] { left: calc(var(--from) * 100% - 14px); border-radius: 6px 0 0 6px; }
+#trim-bar .marker[data-k="1"] { left: calc(var(--to) * 100%); border-radius: 0 6px 6px 0; }
+#trim-time { font-variant-numeric: tabular-nums; color: var(--soft); }
+.right { margin-left: auto; }
 #strip { display: flex; gap: 4px; margin: 10px 0; overflow-x: auto; padding: 3px; }
 #strip button { padding: 0; border: 2px solid transparent; border-radius: 4px; flex: 1 0 64px; max-width: 110px; line-height: 0; background: var(--well); position: relative; }
 #strip canvas { width: 100%; border-radius: 2px; }
