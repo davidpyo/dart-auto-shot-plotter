@@ -94,6 +94,8 @@ export async function openVideo(file) {
   const [a, b] = track.matrix;
   const rotation = ((Math.round(Math.atan2(b, a) / (Math.PI / 2)) * 90) + 360) % 360;
   const video = new Video(file, config, samples, rotation);
+  // Firefox copies every frame back from the graphics card to draw it. That is slow and sometimes fails.
+  if (/Firefox\//.test(navigator.userAgent)) await video.useSoftware();
   await video.decode(0, 0, () => {}); // proves the decoder really works on this file
   return video;
 }
@@ -131,8 +133,32 @@ export class Video {
   /**
    * Decodes frames from..to (display order, inclusive). onFrame(videoFrame, index) must finish
    * with the frame before it returns. `ready` can return a promise to slow decoding down.
+   * If a frame cannot be decoded or drawn, decoding goes on from that frame, without the graphics
+   * card where possible.
    */
-  async decode(from, to, onFrame, { signal, ready } = {}) {
+  async decode(from, to, onFrame, options = {}) {
+    let next = from, failed = -1, tries = 0;
+    while (next <= to) {
+      try {
+        return await this.#decodeOnce(next, to, (frame, index) => { onFrame(frame, index); next = index + 1; }, options);
+      } catch (e) {
+        tries = next === failed ? tries + 1 : 1;
+        failed = next;
+        if (options.signal?.aborted || tries > 2) throw e; // the same frame failed three times
+        console.warn(`Frame ${next} failed, trying again.`, e);
+        await this.useSoftware();
+      }
+    }
+  }
+
+  /** Decodes on the processor from now on, if the browser can do that for this clip. */
+  async useSoftware() {
+    const config = { ...this.config, hardwareAcceleration: 'prefer-software' };
+    const { supported } = await VideoDecoder.isConfigSupported(config).catch(() => ({ supported: false }));
+    if (supported) this.config = config;
+  }
+
+  async #decodeOnce(from, to, onFrame, { signal, ready }) {
     const { samples, order } = this;
     let first = Infinity, last = 0;
     for (let i = from; i <= to; i++) { first = Math.min(first, order[i]); last = Math.max(last, order[i]); }
@@ -182,8 +208,7 @@ export class Video {
     else if (this.rotation === 180) ctx.transform(-1, 0, 0, -1, W, H);
     else if (this.rotation === 270) ctx.transform(0, -1, 1, 0, 0, H);
     const turned = this.rotation % 180 !== 0;
-    ctx.drawImage(frame, 0, 0, turned ? H : W, turned ? W : H);
-    ctx.restore();
+    try { ctx.drawImage(frame, 0, 0, turned ? H : W, turned ? W : H); } finally { ctx.restore(); }
   }
 
   /** Bitmaps for frames from..to, cropped. Close them when done. */

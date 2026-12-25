@@ -4,6 +4,7 @@ const PREVIEWS = 120; // small frames kept for moving back and forth
 const PREVIEW_SIDE = 640;
 const PLAY_SIDE = 960;
 const QUEUE = 24; // frames decoded ahead of playback
+const SHOWN = 60; // most frames drawn per second of playback
 
 export class FramePreview {
   /** `onChange` runs when `image`, `index` or `playing` changes. */
@@ -142,9 +143,12 @@ export class FramePreview {
     };
     this.onChange();
     requestAnimationFrame(tick);
+    let drawn = -Infinity;
     try {
       await video.decode(from, last, (frame, index) => {
+        if (index < last && video.times[index] - drawn < (0.8 / SHOWN) * this.speed) return;
         video.draw(ctx, frame, crop, scale);
+        drawn = video.times[index];
         queue.push({ index, image: ctx.canvas.transferToImageBitmap() });
       }, {
         signal: abort.signal,
