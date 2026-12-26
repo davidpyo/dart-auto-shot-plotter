@@ -12,10 +12,10 @@
   <h1>Dart shot tracker</h1>
   <nav aria-label="Steps">
     <button data-step="clip">Clip</button>
-    <button data-step="paper">Mark paper</button>
-    <button data-step="trim">Trim clip</button>
-    <button data-step="review">Review shots</button>
-    <button data-step="plot">Shot plot</button>
+    <button data-step="paper"><span class="wide">Mark paper</span><span class="narrow">Paper</span></button>
+    <button data-step="trim"><span class="wide">Trim clip</span><span class="narrow">Trim</span></button>
+    <button data-step="review"><span class="wide">Review shots</span><span class="narrow">Review</span></button>
+    <button data-step="plot"><span class="wide">Shot plot</span><span class="narrow">Plot</span></button>
   </nav>
   <p id="clip-name"></p>
 </header>
@@ -27,13 +27,14 @@
     <label id="drop">
       <input type="file" id="file" accept="video/*,.mov,.mp4,.m4v,.mkv,.webm">
       <strong>Choose a clip</strong>
-      <span>or drop a video file here. It stays on this computer.</span>
+      <span>or drop a video file here. It stays on this device.</span>
+      <span class="fingers">On a phone, pick it with a file app such as Files or My Files. The photo picker may pass on a converted copy, which can lose the slow motion.</span>
     </label>
     <div class="row"><button id="open-project">Open a project file</button><span class="hint">Then choose the clip it belongs to.</span></div>
     <input type="file" id="project-file" accept=".json,application/json" hidden>
     <div id="current" hidden>
       <h2>Open now: <span id="current-name"></span></h2>
-      <p class="hint">Your work is saved in this browser only. A project file keeps it safe, or takes it to another computer. It does not contain the video.</p>
+      <p class="hint">Your work is saved in this browser only. A project file keeps it safe, or takes it to another device. It does not contain the video.</p>
       <div class="row"><button class="save-project">Save project file</button><button id="start-over">Start over</button></div>
     </div>
     <h2>Print a target with markers <span class="badge">Beta</span></h2>
@@ -62,7 +63,7 @@
         <input type="range" id="paper-frame" min="0" value="0">
         <output id="paper-time" for="paper-frame"></output>
       </div>
-      <p class="hint">Find a frame where all four corners are clear.</p>
+      <p class="hint">Find a frame where all four corners are clear. Pinch the picture, or hold Ctrl and scroll, to zoom.</p>
     </div>
     <aside>
       <fieldset>
@@ -152,7 +153,7 @@
     <aside>
       <p id="review-status"></p>
       <p id="shot-help"></p>
-      <div class="row">
+      <div class="row actions">
         <button id="accept" class="primary" title="Enter">Accept and go on</button>
         <button id="remove" title="Delete">Remove shot</button>
         <button id="undo" title="Ctrl+Z">Undo</button>

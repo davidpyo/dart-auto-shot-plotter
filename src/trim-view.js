@@ -1,5 +1,6 @@
 // Step 3: play the clip and choose the part to search.
 import { FramePreview } from './frame-preview.js';
+import { onResize } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
 const SHORTEST = 0.1; // seconds between the start and end markers
@@ -56,7 +57,7 @@ export class TrimView {
       const act = { ' ': () => this.toggle(), ArrowLeft: () => this.step(-1), ArrowRight: () => this.step(1) }[e.key];
       if (act) { e.preventDefault(); act(); }
     });
-    window.addEventListener('resize', () => { if (app.step === 'trim') this.draw(); });
+    onResize(() => { if (app.step === 'trim') this.draw(); });
   }
 
   show() {

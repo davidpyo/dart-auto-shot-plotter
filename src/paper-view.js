@@ -1,6 +1,7 @@
 // Step 2: put four corner handles on each paper and give its real size.
 import { FramePreview } from './frame-preview.js';
 import { LAYOUTS, findMarkers, followMarkers, paperSize, solvePapers, toGray } from './markers.js';
+import { drawLoupe, moveView, onResize, watchPinch } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
 const NAMES = ['Top left', 'Top right', 'Bottom right', 'Bottom left'];
@@ -9,7 +10,7 @@ const SIZES = [
   ['Four letter sheets, 2 by 2', 17, 22, 'in'], ['A4, upright', 21, 29.7, 'cm'], ['A4, sideways', 29.7, 21, 'cm'],
   ['Four A4 sheets, 2 by 2', 42, 59.4, 'cm'],
 ];
-const LOUPE = 75;
+const GRAB = 40; // screen pixels around a handle in which it can be grabbed
 const MARKER_FRAMES = 5; // frames whose marker positions are combined
 
 export class PaperView {
@@ -32,9 +33,20 @@ export class PaperView {
       app.save();
       if (this.markers.length) this.usePapers(); else this.findMarkers();
     };
+    this.view = null; // part of the frame that is shown, in video pixels
+    this.pan = null;
+    watchPinch(this.canvas, {
+      start: () => {
+        if (this.dragging) { app.papers[this.held[0]].corners[this.held[1]] = this.before; this.dragging = false; }
+        this.pan = null;
+      },
+      change: (from, to, factor) => this.moveView(from, to, factor),
+      keeps: (touch) => this.zoomed() || !!this.handleAt(touch),
+    });
     this.canvas.onpointerdown = (e) => this.down(e);
     this.canvas.onpointermove = (e) => this.move(e);
     this.canvas.onpointerup = this.canvas.onpointercancel = () => {
+      this.pan = null;
       if (!this.dragging) return;
       this.dragging = false; this.app.save(); this.draw();
     };
@@ -48,13 +60,15 @@ export class PaperView {
       this.setCorner(c[0] + step[0], c[1] + step[1]);
       this.app.save();
     };
-    window.addEventListener('resize', () => { if (this.app.step === 'paper') this.draw(); });
+    onResize(() => { if (this.app.step === 'paper') this.draw(); });
   }
 
   show() {
     const { app } = this;
     if (!app.papers.length) this.addPaper();
     this.held = null;
+    this.pan = null;
+    this.view = { x: 0, y: 0, w: app.video.width, h: app.video.height };
     this.markers = [];
     this.showMode();
     this.showResult(app.papers.filter((p) => p.fit).map((p) => ({ ...p.fit, layout: LAYOUTS[p.fit.layout] })));
@@ -211,22 +225,23 @@ export class PaperView {
     if (!image) return;
     const dpr = window.devicePixelRatio || 1;
     const room = canvas.parentElement.clientWidth;
-    const scale = Math.min(room / width, Math.max(360, window.innerHeight - 210) / height);
-    canvas.style.width = `${width * scale}px`;
-    canvas.width = Math.round(width * scale * dpr);
-    canvas.height = Math.round(height * scale * dpr);
-    this.scale = scale;
+    const fit = Math.min(room / width, Math.max(360, window.innerHeight - 210) / height), { view } = this;
+    const scale = (this.scale = (fit * width) / view.w);
+    canvas.style.width = `${width * fit}px`;
+    canvas.width = Math.round(width * fit * dpr);
+    canvas.height = Math.round(height * fit * dpr);
     ctx.scale(dpr, dpr);
-    ctx.drawImage(image, 0, 0, width * scale, height * scale);
+    const place = ([x, y]) => [(x - view.x) * scale, (y - view.y) * scale];
+    ctx.drawImage(image, ...place([0, 0]), width * scale, height * scale);
     for (const m of this.markers) {
       ctx.beginPath();
-      m.corners.forEach((c) => ctx.lineTo(c[0] * scale, c[1] * scale));
+      m.corners.forEach((c) => ctx.lineTo(...place(c)));
       ctx.closePath();
       ctx.lineWidth = 3; ctx.strokeStyle = '#19b34a'; ctx.stroke();
     }
     app.papers.forEach((p, k) => {
       if (app.settings.markers && !p.fit) return; // the starting box for marking by hand
-      const pts = p.corners.map((c) => [c[0] * scale, c[1] * scale]);
+      const pts = p.corners.map(place);
       ctx.beginPath();
       pts.forEach((q) => ctx.lineTo(...q));
       ctx.closePath();
@@ -241,44 +256,56 @@ export class PaperView {
         ctx.lineWidth = 2; ctx.strokeStyle = '#0a6fcc'; ctx.stroke();
       });
     });
-    if (this.dragging) this.drawLoupe();
-  }
-
-  drawLoupe() {
-    const { ctx, scale, canvas } = this, { image } = this.preview, { video } = this.app;
-    const [k, i] = this.held, [x, y] = this.app.papers[k].corners[i];
-    const w = canvas.width / (window.devicePixelRatio || 1);
-    const cx = x * scale > w / 2 ? LOUPE + 10 : w - LOUPE - 10, cy = LOUPE + 10, zoom = Math.max(3, scale * 4);
-    ctx.save();
-    ctx.beginPath(); ctx.arc(cx, cy, LOUPE, 0, 7); ctx.clip();
-    ctx.fillStyle = '#20272b'; ctx.fill();
-    ctx.drawImage(image, cx - x * zoom, cy - y * zoom, video.width * zoom, video.height * zoom);
-    ctx.lineWidth = 1; ctx.strokeStyle = '#0a6fcc';
-    ctx.beginPath(); ctx.moveTo(cx - LOUPE, cy); ctx.lineTo(cx + LOUPE, cy); ctx.moveTo(cx, cy - LOUPE); ctx.lineTo(cx, cy + LOUPE); ctx.stroke();
-    ctx.restore();
-    ctx.beginPath(); ctx.arc(cx, cy, LOUPE, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
-    ctx.font = '600 13px system-ui'; ctx.textAlign = 'center';
-    ctx.lineWidth = 4; ctx.strokeText(NAMES[i], cx, cy + LOUPE - 12);
-    ctx.fillStyle = '#1b2226'; ctx.fillText(NAMES[i], cx, cy + LOUPE - 12);
+    if (!this.dragging) return;
+    const [k, i] = this.held, point = app.papers[k].corners[i];
+    drawLoupe(ctx, { image, area: { x: 0, y: 0, w: width, h: height }, point, at: place(point)[0], width: width * fit,
+      zoom: Math.min(12, Math.max(3, scale * 4)), label: NAMES[i] });
   }
 
   point(e) {
-    const r = this.canvas.getBoundingClientRect();
-    return [(e.clientX - r.left) / this.scale, (e.clientY - r.top) / this.scale];
+    const r = this.canvas.getBoundingClientRect(), { view, scale } = this;
+    return [(e.clientX - r.left) / scale + view.x, (e.clientY - r.top) / scale + view.y];
+  }
+
+  zoomed() { return this.view.w < this.app.video.width * 0.999; }
+
+  moveView(from, to, factor) {
+    const { width: w, height: h } = this.app.video, whole = { x: 0, y: 0, w, h };
+    this.view = moveView(this.view, whole, whole, from, to, factor);
+    this.draw();
+  }
+
+  /** The handle at a pointer or finger, as [paper, corner], or null. */
+  handleAt(e) {
+    if (this.app.settings.markers) return null;
+    const [x, y] = this.point(e);
+    let best = GRAB / this.scale, found = null;
+    this.app.papers.forEach((p, k) => p.corners.forEach((c, i) => {
+      const d = Math.hypot(c[0] - x, c[1] - y);
+      if (d < best) { best = d; found = [k, i]; }
+    }));
+    return found;
   }
 
   down(e) {
-    if (this.app.settings.markers) return;
-    const [x, y] = this.point(e);
-    let best = 40 / this.scale;
-    this.app.papers.forEach((p, k) => p.corners.forEach((c, i) => {
-      const d = Math.hypot(c[0] - x, c[1] - y);
-      if (d < best) { best = d; this.held = [k, i]; this.dragging = true; this.offset = [c[0] - x, c[1] - y]; }
-    }));
-    if (this.dragging) { this.canvas.setPointerCapture(e.pointerId); this.draw(); }
+    const handle = this.handleAt(e);
+    if (!handle && !this.zoomed()) return;
+    this.canvas.setPointerCapture(e.pointerId);
+    if (!handle) { this.pan = [e.clientX, e.clientY]; return; }
+    const [x, y] = this.point(e), c = this.app.papers[handle[0]].corners[handle[1]];
+    this.held = handle;
+    this.dragging = true;
+    this.before = c;
+    this.offset = [c[0] - x, c[1] - y];
+    this.draw();
   }
 
   move(e) {
+    if (this.pan) {
+      const share = ([x, y]) => [x / this.canvas.clientWidth, y / this.canvas.clientHeight], now = [e.clientX, e.clientY];
+      this.moveView(share(this.pan), share(now), 1);
+      this.pan = now;
+    }
     if (!this.dragging) return;
     const [x, y] = this.point(e);
     this.setCorner(x + this.offset[0], y + this.offset[1]);

@@ -8,6 +8,7 @@ import { TrimView } from './trim-view.js';
 import { ReviewView } from './review-view.js';
 import { PlotView, download } from './plot-view.js';
 import { LAYOUTS } from './markers.js';
+import { keepAwake } from './touch.js';
 import { templatePdf } from './template.js';
 
 const $ = (id) => document.getElementById(id);
@@ -41,14 +42,16 @@ const app = {
     $('busy').hidden = false;
     $('busy-cancel').onclick = () => abort.abort();
     $('busy-cancel').focus();
+    const rest = keepAwake();
     try {
       return await task((p) => { $('busy-bar').value = p; }, abort.signal);
-    } finally { $('busy').hidden = true; }
+    } finally { rest(); $('busy').hidden = true; }
   },
 
   go(step) {
     for (const id of ['clip', 'paper', 'trim', 'review', 'plot']) $(id).hidden = id !== step;
     views[app.step]?.hide?.();
+    if (app.step !== step) window.scrollTo(0, 0);
     app.step = step;
     app.updateNav();
     views[step]?.show();

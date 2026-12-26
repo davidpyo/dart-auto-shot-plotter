@@ -2,6 +2,8 @@
 // A quick scan of small frames finds the moments when something moves at the paper. Only those
 // moments are then searched again, with every frame and in full detail.
 
+import { isPhone } from './touch.js';
+
 // Drawing a frame takes the graphics card longer than decoding it, so the scan looks at fewer frames too.
 export const SCAN = { side: 220, fps: 80, sensitivity: 1.3 }; // small frames, but easily alarmed
 const ENDS_FPS = 60; // enough to see a dart, which is in view for at least 0.02 seconds
@@ -10,7 +12,7 @@ const LEAST_BEFORE = 12; // frames, for clips with a low frame rate
 const JOIN = 0.3; // seconds. Shorter pauses between two stretches are searched too
 export const MAX_SIDE = 720; // larger crops are scaled down for detection
 const PIECE = 1.5, PIECE_FRAMES = 240; // seconds, and least number of frames, searched at a time from the ends of a clip
-const MAX_WORKERS = 4;
+const MAX_WORKERS = isPhone ? 2 : 4;
 
 /** Box around all papers, with room to see darts arrive and rebound. */
 export function cropAround(papers, video, margin = 0.35) {

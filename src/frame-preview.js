@@ -1,6 +1,8 @@
 // Shows frames of the clip while a slider moves or the clip plays. Used by steps 2, 3 and 4.
+import { isPhone } from './touch.js';
+
 const AHEAD = 12; // frames decoded at once in the direction the slider moves
-const PREVIEWS = 120; // small frames kept for moving back and forth
+const PREVIEWS = isPhone ? 40 : 120; // small frames kept for moving back and forth
 const PREVIEW_SIDE = 640;
 const PLAY_SIDE = 960;
 const QUEUE = 24; // frames decoded ahead of playback

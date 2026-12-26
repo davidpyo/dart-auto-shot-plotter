@@ -1,12 +1,14 @@
 // Step 4: loop each shot in slow motion, move its marker, remove false hits, add missed ones.
 import { cropAround } from './analyze.js';
 import { FramePreview } from './frame-preview.js';
+import { drawLoupe, isPhone, moveView, onResize, usesFingers, watchPinch } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
 const BEFORE = 7, AFTER = 10; // frames shown around a hit
 const STRIP_BEFORE = 3, STRIP_AFTER = 5;
 const UNSURE = 0.5; // shots with less confidence than this may not be shots at all
-const GRAB = 16; // screen pixels around the marker in which a drag moves it instead of the picture
+const WINDOWS = isPhone ? 2 : 4; // shots whose frames are kept in memory
+const GRAB = 16, FINGER_GRAB = 32; // screen pixels around the marker in which a drag moves it instead of the picture
 const FLASH = 0.6; // seconds for which a new marker stands out while the whole clip plays
 const BLUE = '#0a8cff';
 
@@ -28,6 +30,16 @@ export class ReviewView {
     $('accept').onclick = () => this.accept();
     $('remove').onclick = () => this.remove();
     $('undo').onclick = () => this.undo();
+    watchPinch(this.canvas, {
+      start: () => this.dropPress(),
+      change: (from, to, factor) => {
+        if (!this.view) return;
+        this.view = moveView(this.view, this.widest, this.crop, from, to, factor);
+        this.scale = this.canvas.clientWidth / this.view.w;
+        this.draw();
+      },
+      keeps: (touch) => !!this.view && (this.view.w < this.crop.w * 0.999 || this.view.h < this.crop.h * 0.999 || this.onMarker(touch, FINGER_GRAB)),
+    });
     this.canvas.onpointerdown = (e) => this.down(e);
     this.canvas.onpointermove = (e) => this.move(e);
     this.canvas.onpointerup = (e) => this.up(e);
@@ -39,11 +51,11 @@ export class ReviewView {
       const r = $('timeline').getBoundingClientRect(), { video, shots } = this.app;
       const x = e.clientX - r.left;
       const near = shots.map((s) => [Math.abs(this.timeX(video.times[s.frame], r.width) - x), s]).sort((a, b) => a[0] - b[0])[0];
-      if (near && near[0] < 6) this.select(near[1]);
+      if (near && near[0] < (usesFingers() ? 14 : 6)) this.select(near[1]);
       else this.browse(video.frameAt((x / r.width) * video.duration));
     };
     window.addEventListener('keydown', (e) => this.key(e));
-    window.addEventListener('resize', () => { if (this.app.step === 'review') { this.layout(); this.draw(); this.drawTimeline(); } });
+    onResize(() => { if (this.app.step === 'review') { this.layout(); this.draw(); this.drawTimeline(); } });
   }
 
   reset() {
@@ -97,7 +109,7 @@ export class ReviewView {
       p.catch(() => this.cache.delete(key));
     }
     this.cache.set(key, p); // newest last
-    while (this.cache.size > 4) {
+    while (this.cache.size > WINDOWS) {
       const [old, list] = this.cache.entries().next().value;
       this.cache.delete(old);
       this.discard(list);
@@ -159,7 +171,7 @@ export class ReviewView {
     $('play-clip').textContent = clip ? 'Back to shots' : 'Play clip';
     $('review-hint').textContent = clip
       ? 'Drag along the bar to move through the clip.'
-      : 'Drag the picture to pan. Each tick on the bar is a shot. To find a missed one, press Play clip or click an empty part of the bar.';
+      : 'Drag the picture to pan. Pinch it, or hold Ctrl and scroll, to zoom. Each tick on the bar is a shot. To find a missed one, press Play clip or click an empty part of the bar.';
   }
 
   clipChanged() {
@@ -228,7 +240,7 @@ export class ReviewView {
       const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
       view = { w, h, x: clamp(this.shot.x - w / 2, crop.x, crop.x + crop.w - w), y: clamp(this.shot.y - h / 2, crop.y, crop.y + crop.h - h) };
     }
-    this.view = view;
+    this.view = this.widest = view;
     const dpr = window.devicePixelRatio || 1;
     const scale = Math.min(canvas.parentElement.clientWidth / view.w, Math.max(300, window.innerHeight - 370) / view.h);
     this.scale = scale;
@@ -285,6 +297,10 @@ export class ReviewView {
       ctx.lineWidth = 3.5 / scale; ctx.strokeStyle = '#fff'; ctx.stroke();
       ctx.lineWidth = 1.5 / scale; ctx.strokeStyle = BLUE; ctx.stroke();
     }
+    if (this.press?.grab && this.held && image) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawLoupe(ctx, { image, area: crop, point: [shot.x, shot.y], at: (shot.x - view.x) * scale, width: view.w * scale, zoom: scale * 2.5 });
+    }
     $('frame-label').textContent = `${app.video.times[this.frame].toFixed(2)} s, frame ${this.frame}${shot?.frame === this.frame ? ' (hit)' : ''}`;
     $('strip').querySelectorAll('button').forEach((b) => b.toggleAttribute('aria-current', Number(b.dataset.frame) === this.frame));
   }
@@ -334,6 +350,20 @@ export class ReviewView {
     return [(e.clientX - r.left) / scale + view.x, (e.clientY - r.top) / scale + view.y];
   }
 
+  onMarker(e, reach) {
+    const [x, y] = this.point(e), { shot } = this;
+    return !!shot && Math.hypot(shot.x - x, shot.y - y) * this.scale < reach;
+  }
+
+  /** Forgets what one finger began, because a second one came down to zoom. */
+  dropPress() {
+    this.press = null;
+    this.held = false;
+    if (!this.dirty) return;
+    Object.assign(this.shot, this.history.pop().was);
+    this.dirty = false;
+  }
+
   /** A click places the marker. A drag moves the marker if it starts on it, and pans the picture if not. */
   down(e) {
     if (e.button || this.press) return;
@@ -343,7 +373,7 @@ export class ReviewView {
     } else if (!this.images) return;
     this.canvas.setPointerCapture(e.pointerId);
     const [x, y] = this.point(e), { shot, view } = this;
-    const onMarker = shot && Math.hypot(shot.x - x, shot.y - y) * this.scale < GRAB;
+    const onMarker = this.onMarker(e, e.pointerType === 'touch' ? FINGER_GRAB : GRAB);
     this.press = {
       id: e.pointerId, x: e.clientX, y: e.clientY, frame: this.frame, view: { ...view },
       grab: onMarker ? [shot.x - x, shot.y - y] : null, moved: false,
@@ -354,7 +384,7 @@ export class ReviewView {
     const p = this.press;
     if (!p || e.pointerId !== p.id) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
-    if (!p.moved && Math.hypot(dx, dy) < 4) return;
+    if (!p.moved && Math.hypot(dx, dy) < (e.pointerType === 'touch' ? 8 : 4)) return;
     if (p.grab) {
       if (!p.moved) { this.setPlaying(false); this.frame = p.frame; this.held = true; }
       const [x, y] = this.point(e);
@@ -490,7 +520,12 @@ export class ReviewView {
       li.append(b);
       return li;
     }));
-    $('shot-list').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+    // Scrolls the list only, not the page, which would jump away from the picture on a phone.
+    const list = $('shot-list'), item = list.querySelector('[aria-current]');
+    if (item) {
+      const a = item.getBoundingClientRect(), b = list.getBoundingClientRect();
+      list.scrollTop += Math.min(0, a.top - b.top) + Math.max(0, a.bottom - b.bottom);
+    }
     this.drawTimeline();
   }
 

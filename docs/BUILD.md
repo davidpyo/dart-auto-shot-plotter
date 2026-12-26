@@ -121,6 +121,7 @@ video file
 | `src/template.js` | Writes the printable targets as PDF |
 | `src/trim-view.js` | Step 3: playback, start and end of the search |
 | `src/frame-preview.js` | Plays the clip and follows the slider, for steps 2, 3 and 4 |
+| `src/touch.js` | Pinch to zoom, magnifier, and what differs on phones |
 | `src/analyze.js`, `src/analysis-worker.js` | Feed frames to the detector |
 | `src/detector.js` | Finds the hits |
 | `src/review-view.js` | Step 4: slow-motion loop, panning, markers, timeline, playing the clip |
@@ -178,6 +179,16 @@ The targets carry one square marker per corner, like the ArUco and AprilTag mark
 Lens distortion is not corrected. It matters if the paper fills most of a wide-angle picture, so film such targets from farther away or with a narrower lens setting.
 
 In simulated prints painted into the 120 fps test clip, at 11 pixels per inch and with tape across two markers, the paper corners were within 0.15 pixels, or about 0.01 in. On the first real print, filmed at 240 fps, all four markers were read in every frame tried, and they fit the template within about 0.01 in.
+
+### Phones
+
+The same page serves phones. `style.css` has rules for narrow screens and for fingers, and `touch.js` holds the rest:
+
+- One finger moves a handle, a marker or a zoomed picture. Anywhere else on a picture it scrolls the page. Two fingers zoom, and undo what the first finger had begun.
+- Phones use two workers instead of four and keep fewer frames in memory, because they have less memory and run fewer decoders at once.
+- The screen stays on during a search, where the browser allows it. A search can still stop if you switch to another app.
+
+To try this without a phone, open the developer tools of Chrome and turn on the device toolbar. A phone cannot open the local server, which only accepts connections from your own computer. Use the published page instead.
 
 ### Undoing the camera angle
 

@@ -72,6 +72,7 @@ The app needs to see at least three of the four markers. This has been tested wi
 - Fix the paper to a flat surface, in bright, even light.
 - Use the highest frame rate your camera has, 60 fps or more. At 30 fps some darts hit and leave between two frames.
 - Slow motion from Samsung and other Android phones is saved as a 30 fps video that plays slowly. The app reads the real frame rate from the file and corrects the timing, without converting anything. Use the original file, because editing or sending it through a chat app can remove that information.
+- The page also works on phones. Choose the clip with a file app such as Files or My Files, because the photo picker may pass on a converted copy. A computer is faster for long clips.
 - Trim the clip as needed, or set the start and end in the app.
 - Use footage with no marks drawn on it. Moving or drawn-in marks look like darts.
 
