@@ -1,5 +1,6 @@
 // Step 2: put four corner handles on each paper and give its real size.
 import { FramePreview } from './frame-preview.js';
+import { LAYOUTS, findMarkers, followMarkers, paperSize, solvePapers, toGray } from './markers.js';
 
 const $ = (id) => document.getElementById(id);
 const NAMES = ['Top left', 'Top right', 'Bottom right', 'Bottom left'];
@@ -9,6 +10,7 @@ const SIZES = [
   ['Four A4 sheets, 2 by 2', 42, 59.4, 'cm'],
 ];
 const LOUPE = 75;
+const MARKER_FRAMES = 5; // frames whose marker positions are combined
 
 export class PaperView {
   constructor(app) {
@@ -17,9 +19,19 @@ export class PaperView {
     this.ctx = this.canvas.getContext('2d');
     this.held = null; // [paper, corner] being dragged or last touched
     this.dragging = false;
+    this.markers = []; // printed markers found last
     this.preview = new FramePreview(() => this.draw(), (e) => app.notify(`That frame could not be read. ${e.message}`));
     $('paper-frame').oninput = () => { this.showTime(); this.preview.seek(Number($('paper-frame').value)); };
     $('add-paper').onclick = () => { this.addPaper(); this.renderList(); this.draw(); this.app.save(); };
+    document.querySelectorAll('[name=paper-mode]').forEach((r) => { r.onchange = () => this.setMode(r.value === 'markers'); });
+    $('find-markers').onclick = () => this.findMarkers();
+    $('check-line').onchange = (e) => {
+      const scale = Number(e.target.value) / this.layout().check;
+      if (scale > 0.5 && scale < 1.5) app.settings.printScale = scale;
+      this.showMode();
+      app.save();
+      if (this.markers.length) this.usePapers(); else this.findMarkers();
+    };
     this.canvas.onpointerdown = (e) => this.down(e);
     this.canvas.onpointermove = (e) => this.move(e);
     this.canvas.onpointerup = this.canvas.onpointercancel = () => {
@@ -43,6 +55,9 @@ export class PaperView {
     const { app } = this;
     if (!app.papers.length) this.addPaper();
     this.held = null;
+    this.markers = [];
+    this.showMode();
+    this.showResult(app.papers.filter((p) => p.fit).map((p) => ({ ...p.fit, layout: LAYOUTS[p.fit.layout] })));
     $('paper-frame').max = app.video.frameCount - 1;
     $('paper-frame').value = app.video.frameAt(app.range[0]);
     this.showTime();
@@ -50,7 +65,91 @@ export class PaperView {
     this.preview.open(app.video, Number($('paper-frame').value));
   }
 
-  hide() { this.preview.close(); }
+  hide() { this.preview.close(); this.search = null; }
+
+  /** Layout of the print in use, or the first one if none was found yet. */
+  layout() { return LAYOUTS[this.app.papers.find((p) => p.fit)?.fit.layout ?? 0]; }
+
+  setMode(markers) {
+    const { app } = this;
+    app.settings.markers = markers;
+    this.held = null;
+    this.markers = [];
+    this.search = null;
+    this.showMode();
+    this.renderList();
+    this.draw();
+    app.save();
+    if (markers) this.findMarkers();
+  }
+
+  showMode() {
+    const { markers = false, printScale = 1 } = this.app.settings;
+    document.querySelector(`[name=paper-mode][value=${markers ? 'markers' : 'hand'}]`).checked = true;
+    $('by-hand').hidden = markers;
+    $('by-markers').hidden = !markers;
+    $('check-line').value = Number((this.layout().check * printScale).toFixed(2));
+    $('check-unit').textContent = this.layout().unit;
+  }
+
+  /** Looks for printed markers in the current frame and a few after it. */
+  async findMarkers() {
+    const { app } = this, { video } = app, search = (this.search = {}), seen = new Map();
+    const from = Number($('paper-frame').value), to = Math.min(video.frameCount - 1, from + MARKER_FRAMES - 1);
+    $('marker-result').textContent = 'Looking for markers…';
+    $('find-markers').disabled = true;
+    try {
+      const { width: w, height: h } = video;
+      const ctx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+      let first = null;
+      await video.decode(from, to, (frame) => {
+        if (this.search !== search) return;
+        video.draw(ctx, frame);
+        const gray = toGray(ctx.getImageData(0, 0, w, h).data);
+        const found = first ? followMarkers(gray, w, h, first) : (first = findMarkers(gray, w, h));
+        for (const m of found) seen.set(m.id, [...(seen.get(m.id) || []), m.corners]);
+      });
+      if (this.search !== search) return;
+      const middle = (list) => { const s = list.sort((a, b) => a - b), n = s.length; return (s[(n - 1) >> 1] + s[n >> 1]) / 2; };
+      this.markers = [...seen].map(([id, list]) => ({ id, corners: [0, 1, 2, 3].map((i) => [0, 1].map((k) => middle(list.map((c) => c[i][k])))) }));
+      this.usePapers();
+    } catch (e) {
+      if (this.search === search) { $('marker-result').textContent = ''; app.notify(`The markers could not be read. ${e.message}`); }
+    } finally { $('find-markers').disabled = false; }
+  }
+
+  /** Turns the markers into papers. Papers and shots stay as they are if there are too few markers. */
+  usePapers() {
+    const { app } = this, solved = solvePapers(this.markers, app.settings.printScale ?? 1).sort((a, b) => a.target - b.target);
+    const good = solved.filter((s) => s.corners);
+    if (good.length) {
+      app.papers = good.map(({ layout, target, corners, found, error }) => {
+        const [width, height] = paperSize(layout);
+        return { corners, width, height, unit: layout.unit, fit: { layout: LAYOUTS.indexOf(layout), target, found, error } };
+      });
+      for (const s of app.shots) {
+        const k = app.paperAt(s.x, s.y);
+        s.paper = k < 0 ? Math.min(s.paper, app.papers.length - 1) : k;
+      }
+      app.save();
+      this.renderList();
+    }
+    this.showMode();
+    this.showResult(solved);
+    this.draw();
+  }
+
+  showResult(solved) {
+    const line = (text, kind) => Object.assign(document.createElement('p'), { textContent: text, className: kind });
+    $('marker-result').replaceChildren(...(solved.length ? solved.map(({ layout, target, found, error }) => {
+      const name = `Target ${'AB'[target]}`, [width, height] = paperSize(layout);
+      if (found < 3) return line(`${name}: only ${found} of 4 markers can be read here, and 3 are needed. Try another frame.`, 'bad');
+      const size = `${name}: ${layout.name.toLowerCase()}, ${width} × ${height} ${layout.unit}. ${found} of 4 markers used.`;
+      return error > width * 0.01
+        ? line(`${size} They are off by about ${error.toFixed(2)} ${layout.unit}, which is a lot. Check the length of the check line, and that the sheets are flat and taped edge to edge.`, 'bad')
+        : line(`${size} They fit within about ${error.toFixed(2)} ${layout.unit}.`, 'good');
+    }) : [line('No printed markers were found in this frame. Try a frame where they are clear, or mark the paper by hand.', 'bad')]));
+  }
 
   showTime() {
     const text = `${this.app.video.times[Number($('paper-frame').value)].toFixed(2)} s`;
@@ -119,13 +218,21 @@ export class PaperView {
     this.scale = scale;
     ctx.scale(dpr, dpr);
     ctx.drawImage(image, 0, 0, width * scale, height * scale);
+    for (const m of this.markers) {
+      ctx.beginPath();
+      m.corners.forEach((c) => ctx.lineTo(c[0] * scale, c[1] * scale));
+      ctx.closePath();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#19b34a'; ctx.stroke();
+    }
     app.papers.forEach((p, k) => {
+      if (app.settings.markers && !p.fit) return; // the starting box for marking by hand
       const pts = p.corners.map((c) => [c[0] * scale, c[1] * scale]);
       ctx.beginPath();
       pts.forEach((q) => ctx.lineTo(...q));
       ctx.closePath();
       ctx.lineWidth = 4; ctx.strokeStyle = 'rgb(255 255 255 / .8)'; ctx.stroke();
       ctx.lineWidth = 2; ctx.strokeStyle = '#0a6fcc'; ctx.stroke();
+      if (app.settings.markers) return;
       pts.forEach((q, i) => {
         const on = this.held?.[0] === k && this.held[1] === i;
         ctx.beginPath(); ctx.arc(...q, 9, 0, 7);
@@ -161,6 +268,7 @@ export class PaperView {
   }
 
   down(e) {
+    if (this.app.settings.markers) return;
     const [x, y] = this.point(e);
     let best = 40 / this.scale;
     this.app.papers.forEach((p, k) => p.corners.forEach((c, i) => {

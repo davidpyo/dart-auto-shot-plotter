@@ -5,8 +5,8 @@ import { writeProject, readProject, fitWork } from '../src/project.js';
 const video = { frameCount: 100, duration: 10, times: Array.from({ length: 100 }, (_, i) => i / 10), frameAt: (t) => Math.floor(t * 10 + 1e-6) };
 const app = {
   file: { name: 'clip.mp4', size: 1234 }, video, title: 'Test', range: [1, 9], searched: true,
-  settings: { sensitivity: 1.2, approach: 'left' },
-  papers: [{ corners: [[0, 0], [10, 0], [10, 10], [0, 10]], width: 8.5, height: 11, unit: 'in' }],
+  settings: { sensitivity: 1.2, approach: 'left', markers: true, printScale: 0.95 },
+  papers: [{ corners: [[0, 0], [10, 0], [10, 10], [0, 10]], width: 8.5, height: 11, unit: 'in', fit: { layout: 1, target: 0, found: 4, error: 0.02 } }],
   shots: [{ frame: 20, x: 3, y: 4, paper: 0, confidence: 0.9, note: '', reviewed: true, outlier: true },
     { frame: 50, x: 5, y: 5, paper: 0, confidence: 0.2, note: 'beside', reviewed: false }],
 };

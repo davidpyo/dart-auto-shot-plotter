@@ -7,6 +7,8 @@ import { PaperView } from './paper-view.js';
 import { TrimView } from './trim-view.js';
 import { ReviewView } from './review-view.js';
 import { PlotView, download } from './plot-view.js';
+import { LAYOUTS } from './markers.js';
+import { templatePdf } from './template.js';
 
 const $ = (id) => document.getElementById(id);
 const SPARE = 1; // seconds kept before the first and after the last suggested shot
@@ -139,6 +141,7 @@ async function open(files) {
 /** Sends the user back if the papers cannot be used for a search. */
 function papersReady() {
   const fixPaper = (text) => { app.go('paper'); app.notify(text); return false; };
+  if (app.settings.markers && !app.papers.some((p) => p.fit)) return fixPaper('No printed markers were found yet. Find them first, or mark the paper by hand.');
   if (!app.papers.length) return fixPaper('Mark the corners of the paper first.');
   if (!app.papers.every((p) => isValidQuad(p.corners)))
     return fixPaper('The corner handles are crossed. Put each one on the corner it is named for.');
@@ -186,6 +189,12 @@ $('find').onclick = async () => {
 };
 
 for (const id of ['file', 'project-file']) $(id).onchange = (e) => { open(e.target.files); e.target.value = ''; };
+$('template-layout').replaceChildren(...LAYOUTS.map((l, i) => new Option(l.name, i)));
+$('template-save').onclick = () => {
+  const [layout, target] = [$('template-layout'), $('template-target')].map((s) => Number(s.value));
+  const name = `target_${'AB'[target]}_${LAYOUTS[layout].name.replace(/\W+/g, '_').toLowerCase()}.pdf`;
+  download(new Blob([templatePdf(layout, target)], { type: 'application/pdf' }), name);
+};
 $('open-project').onclick = () => $('project-file').click();
 document.querySelectorAll('.save-project').forEach((b) => {
   b.onclick = () => download(new Blob([writeProject(app)], { type: 'application/json' }), `${app.file.name.replace(/\.[^.]+$/, '')}_shots.json`);

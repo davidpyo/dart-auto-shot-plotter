@@ -1,4 +1,6 @@
 // Project files: the work on a clip as JSON, without the video.
+import { LAYOUTS } from './markers.js';
+
 const FORMAT = 'dart-shot-tracker';
 
 /** The parts of the app state that are worth keeping. */
@@ -24,6 +26,7 @@ export function readProject(text) {
   const papers = list(data.papers).map((p) => ({
     corners: list(p?.corners).length === 4 ? p.corners.map(pair) : bad(),
     width: number(p.width), height: number(p.height), unit: p.unit === 'cm' ? 'cm' : 'in',
+    ...(LAYOUTS[p.fit?.layout] && { fit: { layout: p.fit.layout, target: p.fit.target === 1 ? 1 : 0, found: number(p.fit.found), error: number(p.fit.error) } }),
   }));
   const shots = list(data.shots).map((s) => ({
     frame: number(s?.frame), time: number(s.time), x: number(s.x), y: number(s.y),
@@ -39,6 +42,8 @@ export function readProject(text) {
       settings: {
         sensitivity: number(settings.sensitivity),
         approach: ['left', 'right', 'up', 'down'].includes(settings.approach) ? settings.approach : 'auto',
+        ...(settings.markers === true && { markers: true }),
+        ...(settings.printScale > 0.5 && settings.printScale < 1.5 && { printScale: number(settings.printScale) }),
       },
     },
   };

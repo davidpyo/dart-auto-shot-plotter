@@ -47,6 +47,10 @@ aside { display: flex; flex-direction: column; gap: 12px; }
 aside p { margin: 0; }
 aside label:has(select, input[type=range], input[type=text]) { display: flex; flex-direction: column; gap: 4px; }
 fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0; padding: 8px 12px 12px; background: var(--panel); }
+.badge { font: 600 11px/1.6 system-ui, sans-serif; padding: 0 7px; border-radius: 9px; background: var(--amber-bg); color: #5a3600; vertical-align: middle; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.choice { display: block; padding: 3px 0; }
+.good { color: #17692f; } .bad { color: #a11d1d; }
 #paper-list { display: flex; flex-direction: column; gap: 12px; }
 #paper-list fieldset > * + * { margin-top: 8px; }
 details p { margin-bottom: 10px; }

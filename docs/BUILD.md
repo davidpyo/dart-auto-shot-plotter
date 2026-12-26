@@ -64,7 +64,7 @@ MP4 and MOV files work directly. That includes iPhone HEVC clips if the browser 
 ## 3. Make a shot plot
 
 1. **Clip.** Choose the video or drop it on the page.
-2. **Mark paper.** Drag the four handles onto the corners of the paper and enter its real size. A magnifier helps you aim, and the arrow keys nudge the last handle. Add another paper if you shot at several. Drag **Move through clip** to find a frame where the corners are clear.
+2. **Mark paper.** Drag the four handles onto the corners of the paper and enter its real size. A magnifier helps you aim, and the arrow keys nudge the last handle. Add another paper if you shot at several. Drag **Move through clip** to find a frame where the corners are clear. With a printed target, choose **With printed markers** instead (beta, see below).
 3. **Trim clip.** Play the clip or drag along the bar, then drag the two markers to the first and last shot, or press **Start here** and **End here**. **Suggest start and end** does this for you: it scans the whole clip quickly at low resolution and sets the markers one second outside the first and last shot it sees. Check that it did not miss one. Leave about half a second before the first shot, so that the app knows what the empty paper looks like. Only this part is searched, and the search takes about as much less time as you cut away. Then press **Find shots**.
 4. **Review shots.** Each shot loops in slow motion with its marker. Accept it, or go to the frame of the hit and click the right spot. Drag the picture to pan, or drag the marker to move it. Remove false hits. To look for missed ones, press **Play clip**. It plays the part you searched, and each marker appears as its shot lands. If a dart hits without one, pause, go back to the frame of the hit, and click where it landed. You can also click an empty part of the timeline. Look closely at shots marked "Check this one", which may not be shots at all. **Undo** takes back markers that were moved, added or removed.
 5. **Shot plot.** Read the group statistics, described below. Tick a shot as an outlier to leave it out, and everything is recalculated. Pick a style and save the picture (PNG) or the table (CSV).
@@ -115,7 +115,9 @@ video file
 | `src/app.js` | Shared state, moving between steps, saving and restoring |
 | `src/project.js` | Writes, checks and reads project files |
 | `src/video.js` | Frame-exact video access, and conversion of unsupported clips |
-| `src/paper-view.js` | Step 2: corner handles, paper size |
+| `src/paper-view.js` | Step 2: corner handles, paper size, marker mode |
+| `src/markers.js` | Printed markers: layouts, finding them in a frame, working out the paper |
+| `src/template.js` | Writes the printable targets as PDF |
 | `src/trim-view.js` | Step 3: playback, start and end of the search |
 | `src/frame-preview.js` | Plays the clip and follows the slider, for steps 2, 3 and 4 |
 | `src/analyze.js`, `src/analysis-worker.js` | Feed frames to the detector |
@@ -149,6 +151,16 @@ After the last frame, it turns the blobs into shots:
 7. **Find the hit.** Follow the tip of the dart until it stops moving away from the shooter. That frame and position are the hit. If most shots show the dart flying in, the hit usually falls between two frames, so it is worked out: the dart flies in along one line and bounces off along another, both at a known speed, and it touched the paper at the moment when the two lines meet. If they do not meet, the position from the last flying frame is used.
 8. **Drop flickers.** Changes far weaker than the typical dart in the clip are left out.
 9. **Check beside the paper.** A dart seen only next to the paper gets a guessed position and low confidence, so review flags it.
+
+### Printed markers (beta)
+
+The targets carry one square marker per corner, like the ArUco and AprilTag markers used in robotics. Each has a black border and a 4 by 4 code. This kind was chosen because one marker gives four exact points, its code tells which corner of which template it is, and it can still be read at about 4 pixels per cell. A QR code needs much finer detail, and plain dots or crosses cannot be told apart. The codes are our own, so ArUco and AprilTag software does not read them.
+
+`findMarkers()` looks for dark areas with four sides, moves each side onto the sharpest change from black to white, and reads the code. The Mark paper step does this on five frames and takes the middle value of each corner. `solvePapers()` fits one homography through all marker corners, up to 16 points instead of the four clicked by hand, and projects the paper's corners from it. If one of four markers does not fit the others, it is left out. The page shows how well the markers fit the template. A bad fit means a bent sheet, sheets taped with a gap, or a wrong check line.
+
+Lens distortion is not corrected. It matters if the paper fills most of a wide-angle picture, so film such targets from farther away or with a narrower lens setting.
+
+In simulated prints painted into the 120 fps test clip, at 11 pixels per inch and with tape across two markers, the paper corners were within 0.15 pixels, or about 0.01 in. Real prints have not been tested yet.
 
 ### Undoing the camera angle
 

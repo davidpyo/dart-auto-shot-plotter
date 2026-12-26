@@ -36,6 +36,14 @@
       <p class="hint">Your work is saved in this browser only. A project file keeps it safe, or takes it to another computer. It does not contain the video.</p>
       <div class="row"><button class="save-project">Save project file</button><button id="start-over">Start over</button></div>
     </div>
+    <h2>Print a target with markers <span class="badge">Beta</span></h2>
+    <p>Markers in the corners let the app find the paper and its size by itself, more exactly than by hand.</p>
+    <div class="row">
+      <label>Paper <select id="template-layout"></select></label>
+      <label>Target <select id="template-target"><option value="0">A</option><option value="1">B, for a second target in the same clip</option></select></label>
+      <button id="template-save">Save PDF</button>
+    </div>
+    <p class="hint">Print at 100% (actual size), not "fit to page". Then measure the check line on the print. Tape four sheets edge to edge, without overlap, and fix the target flat.</p>
     <h2>For the best results</h2>
     <ul>
       <li><strong>Film at a slight angle.</strong> Stay out of the line of fire, but as close to straight on as you safely can. Keep the camera still, with the whole paper in view.</li>
@@ -57,9 +65,22 @@
       <p class="hint">Find a frame where all four corners are clear.</p>
     </div>
     <aside>
-      <p>Drag the four handles onto the corners of the paper. If several sheets are taped together, mark them as one.</p>
-      <div id="paper-list"></div>
-      <button id="add-paper">Add another paper</button>
+      <fieldset>
+        <legend>Find the paper</legend>
+        <label class="choice"><input type="radio" name="paper-mode" value="hand" checked> By hand</label>
+        <label class="choice"><input type="radio" name="paper-mode" value="markers"> With printed markers <span class="badge">Beta</span></label>
+      </fieldset>
+      <div id="by-hand" class="stack">
+        <p>Drag the four handles onto the corners of the paper. If several sheets are taped together, mark them as one.</p>
+        <div id="paper-list"></div>
+        <button id="add-paper">Add another paper</button>
+      </div>
+      <div id="by-markers" class="stack" hidden>
+        <div id="marker-result" class="stack" role="status"></div>
+        <button id="find-markers">Find markers in this frame</button>
+        <div class="row"><label>Check line on the print <input type="number" id="check-line" min="0.1" step="0.01"></label> <span id="check-unit"></span></div>
+        <p class="hint">Measure the line on your print and enter its length. This corrects prints that came out larger or smaller. You can print targets on the Clip page.</p>
+      </div>
       <button id="to-trim" class="primary">Next: trim the clip</button>
     </aside>
   </section>

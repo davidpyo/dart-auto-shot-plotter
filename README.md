@@ -43,7 +43,7 @@ Use a current version of Chrome, Edge, Safari or Firefox. If your browser cannot
 ## Use it
 
 1. **Clip.** Choose the video.
-2. **Mark paper.** Drag the four handles to the corners and set the real size. Add more papers if you have several. Sheets taped together count as one.
+2. **Mark paper.** (Or print a target with markers and let the app find it, see [below](#printed-markers-beta).) Drag the four handles to the corners and set the real size. Add more papers if you have several. Sheets taped together count as one.
 3. **Trim clip.** Play the clip and drag the two markers to the first and last shot. Or press **Suggest start and end** for a quick scan that sets them for you. Only that part is searched, which saves time. Then press **Find shots**.
 4. **Review shots.** Each shot loops in slow motion with its marker. Click the right spot to move the marker. This also sets the frame you are on as the hit. Drag the picture to pan. To look for missed shots, press **Play clip**: each marker appears as its shot lands, so a hit without one was missed. Pause on it and click where it landed.
    Keys: Space plays and pauses, the arrows step a frame, Enter accepts, Delete removes, Ctrl+Z undoes a moved, added or removed marker.
@@ -54,6 +54,17 @@ The review step, with the dart just after it hit and the marker where it landed:
 ![Review page: close-up of the paper with a marker, a strip of frames around the hit, a timeline and a list of shots](docs/images/review-shots.jpg)
 
 Your work on each clip is saved in the browser and comes back when you open the same file again. To keep it safe or move it to another computer, press **Save project file** on the Clip page or the plot page. **Start over** on the Clip page clears the saved work.
+
+## Printed markers (beta)
+
+A target with a black and white marker in each corner lets the app find the paper and its size by itself, more exactly than by hand.
+
+1. On the Clip page, choose a paper size and press **Save PDF**. There are letter and A4 targets, as one sheet or four taped together.
+2. Print at 100% (actual size) and measure the check line on the print.
+3. Tape four sheets edge to edge, without overlap. Fix the target flat, and keep tape off the markers.
+4. In **Mark paper**, choose **With printed markers**. Enter the length of the check line if it differs.
+
+The app needs to see at least three of the four markers. This has been tested with simulated prints in real footage, not yet with real ones, so check that the outline fits the paper.
 
 ## Filming
 
