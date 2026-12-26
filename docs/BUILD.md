@@ -49,7 +49,8 @@ Good footage matters more than any setting in the app.
 
 - Put it on a tripod or a solid surface. It must not move during the clip.
 - Film at a slight angle: out of the line of fire and of rebounding darts, but as close to straight on as you safely can. Keep the whole paper in view, with some space around it. The app also looks for darts just beside the paper.
-- Film at the highest frame rate your camera has, and at least 60 fps. At 30 fps, some darts hit and bounce away between two frames. The detector has been tested with clips from 30 to 120 fps, so check the results more closely above that.
+- Film at the highest frame rate your camera has, and at least 60 fps. At 30 fps, some darts hit and bounce away between two frames. The detector has been tested with clips from 30 to 240 fps.
+- Samsung and other Android phones save slow motion as a 30 fps video that plays slowly. The app reads the real frame rate from the file and corrects the timing. Use the original file: an editor or a chat app can remove that information, and the app then takes the clip for 30 fps, which causes false and double shots.
 - Use bright, even light. It also keeps fast darts sharper.
 
 **While filming**
@@ -65,7 +66,7 @@ MP4 and MOV files work directly. That includes iPhone HEVC clips if the browser 
 
 1. **Clip.** Choose the video or drop it on the page.
 2. **Mark paper.** Drag the four handles onto the corners of the paper and enter its real size. A magnifier helps you aim, and the arrow keys nudge the last handle. Add another paper if you shot at several. Drag **Move through clip** to find a frame where the corners are clear. With a printed target, choose **With printed markers** instead (beta, see below).
-3. **Trim clip.** Play the clip or drag along the bar, then drag the two markers to the first and last shot, or press **Start here** and **End here**. **Suggest start and end** does this for you: it scans the whole clip quickly at low resolution and sets the markers one second outside the first and last shot it sees. Check that it did not miss one. Leave about half a second before the first shot, so that the app knows what the empty paper looks like. Only this part is searched, and the search takes about as much less time as you cut away. Then press **Find shots**.
+3. **Trim clip.** Play the clip or drag along the bar, then drag the two markers to the first and last shot, or press **Start here** and **End here**. **Suggest start and end** does this for you: it looks from both ends of the clip towards the middle, stops at the first dart on each side, and sets the markers one second outside them. A person or hand close to the paper can look like a dart, so cut that away by hand if it happens. Check that it did not miss one. Leave about half a second before the first shot, so that the app knows what the empty paper looks like. Only this part is searched, and the search takes about as much less time as you cut away. Then press **Find shots**.
 4. **Review shots.** Each shot loops in slow motion with its marker. Accept it, or go to the frame of the hit and click the right spot. Drag the picture to pan, or drag the marker to move it. Remove false hits. To look for missed ones, press **Play clip**. It plays the part you searched, and each marker appears as its shot lands. If a dart hits without one, pause, go back to the frame of the hit, and click where it landed. You can also click an empty part of the timeline. Look closely at shots marked "Check this one", which may not be shots at all. **Undo** takes back markers that were moved, added or removed.
 5. **Shot plot.** Read the group statistics, described below. Tick a shot as an outlier to leave it out, and everything is recalculated. Pick a style and save the picture (PNG) or the table (CSV).
 
@@ -101,8 +102,8 @@ The app is plain HTML, CSS and JavaScript modules, with no framework and no buil
 ```
 video file
   -> video.js            reads the file and decodes numbered frames
-  -> analyze.js          crops each frame to the paper and its surroundings
-  -> analysis-worker.js  runs detector.js outside the page, so the page stays responsive
+  -> analyze.js          quick scan first, then full detail where something moved
+  -> analysis-worker.js  decodes frames and runs detector.js, in up to four workers at once
   -> review-view.js      you correct the shots
   -> geometry.js         turns video pixels into inches or centimeters
   -> plot.js             draws the picture and writes the CSV
@@ -133,24 +134,40 @@ video file
 
 A normal `<video>` element cannot reliably show "frame 217", and marking hits depends on exact frames. So `video.js` reads the file's index with mp4box.js and decodes frames with the browser's WebCodecs decoder, each stamped with its number. To reach a frame, it starts at the key frame before it. It also applies the rotation stored by phones, and leaves out frames that were trimmed on an iPhone but are still in the file.
 
+Android phones save slow motion with stretched times and note the camera's rate in the header as `com.android.capture.fps`. If that rate is clearly higher than the file's own, `video.js` divides all times by the difference. No frame is changed, so this takes no time and loses no quality.
+
 If the browser cannot decode the clip, ffmpeg.wasm makes an H.264 copy in memory. The app loads that 35 MB library only when it is needed.
+
+### Two passes
+
+Looking at every frame in full detail is slow, and most frames show an empty paper. So `analyze.js` searches twice:
+
+1. **Quick scan.** Look at up to 80 frames per second, scaled down to 220 pixels, with a slightly higher sensitivity. This only finds the moments when something moves.
+2. **Full detail.** Search every frame at full size, from 0.25 seconds before each such moment to 0.2 seconds after it. The hit is worked out from these frames.
+
+**Suggest start and end** needs only the first and the last dart. It searches pieces of 1.5 seconds from both ends, at 60 frames per second, and stops as soon as each side has a sighting that is clearly a dart: small, and much stronger than the noise. The middle of the clip is never decoded.
+
+Up to four workers share the clip. Each one decodes its own part and goes on decoding while its detector works. Two things about graphics cards matter here. Drawing a decoded frame takes longer than decoding it, so the scan leaves frames out. And fetching a picture back takes about as long for a small one as for a large one, so 16 frames are drawn side by side on one sheet and fetched together.
+
+On the 240 fps sample clip in Chrome, a search of 46 seconds of footage took 22 seconds, and finding both ends of the 80 second clip took 9. Firefox is slower, because it decodes on the processor.
 
 ### Finding hits
 
 Foam darts bounce off and often leave no mark, so the detector looks for the dart itself. For each frame, `detector.js` does the following:
 
 1. **Smooth.** Average each pixel with its neighbors to reduce noise.
-2. **Model the background.** Take the median of up to nine earlier frames. A dart that passes through quickly does not affect it.
+2. **Model the background.** Take the median of up to nine earlier frames, at most 90 per second, so that a dart in slow motion does not become background. Differences in overall brightness are evened out, because room lights flicker in slow motion.
 3. **Compare.** A pixel has changed only if its value lies outside the range found within 2 pixels of it in the background. This hides edges that merely shift when the paper sways.
-4. **Group.** Join changed pixels into blobs, drop tiny ones, and reconnect pieces of a dart that tape or a crease has split.
+4. **Group.** Join changed pixels into blobs, drop tiny ones and those that do not stand out from the noise of the picture, and reconnect pieces of a dart that tape or a crease has split.
 
 After the last frame, it turns the blobs into shots:
 
-5. **Split into events.** Blobs less than 0.1 seconds apart belong to the same shot.
-6. **Find the shooter's side.** Darts bounce back the way they came, so the average direction of the bounces points to the shooter. At high frame rates the dart is also seen flying in. That part is much faster and points the other way, so it is counted in reverse. You can also set the side by hand.
-7. **Find the hit.** Follow the tip of the dart until it stops moving away from the shooter. That frame and position are the hit. If most shots show the dart flying in, the hit usually falls between two frames, so it is worked out: the dart flies in along one line and bounces off along another, both at a known speed, and it touched the paper at the moment when the two lines meet. If they do not meet, the position from the last flying frame is used.
-8. **Drop flickers.** Changes far weaker than the typical dart in the clip are left out.
-9. **Check beside the paper.** A dart seen only next to the paper gets a guessed position and low confidence, so review flags it.
+5. **Leave out shadows.** If the darts have one solid color, gray changes are shadows and are removed. With darts of several colors this step is skipped, because parts of the dart would go too.
+6. **Split into events.** Blobs less than 0.1 seconds apart belong to the same shot. Anything seen for less than 0.0085 seconds is dropped.
+7. **Find the shooter's side.** Darts bounce back the way they came, so the average direction of the bounces points to the shooter. At high frame rates the dart is also seen flying in. That part is much faster and points the other way, so it is counted in reverse. You can also set the side by hand.
+8. **Find the hit.** Follow the tip of the dart until it stops moving away from the shooter. That frame and position are the hit. If most shots show the dart flying in, the hit usually falls between two frames, so it is worked out: the dart flies in along one line and bounces off along another, both at a known speed, and it touched the paper at the moment when the two lines meet. If they do not meet, the position from the last flying frame is used.
+9. **Drop flickers.** Changes far weaker than the typical dart in the clip are left out.
+10. **Check beside the paper.** A dart seen only next to the paper gets a guessed position and low confidence, so review flags it.
 
 ### Printed markers (beta)
 
@@ -160,7 +177,7 @@ The targets carry one square marker per corner, like the ArUco and AprilTag mark
 
 Lens distortion is not corrected. It matters if the paper fills most of a wide-angle picture, so film such targets from farther away or with a narrower lens setting.
 
-In simulated prints painted into the 120 fps test clip, at 11 pixels per inch and with tape across two markers, the paper corners were within 0.15 pixels, or about 0.01 in. Real prints have not been tested yet.
+In simulated prints painted into the 120 fps test clip, at 11 pixels per inch and with tape across two markers, the paper corners were within 0.15 pixels, or about 0.01 in. On the first real print, filmed at 240 fps, all four markers were read in every frame tried, and they fit the template within about 0.01 in.
 
 ### Undoing the camera angle
 
@@ -186,16 +203,19 @@ The backtest compares the detector with marks made by hand. It needs [ffmpeg](ht
 node tools/backtest.mjs your-clip.mp4 tools/clips/your-clip.json
 ```
 
-The sample footage is not in the repository. These are the results for the four sample clips:
+The sample footage is not in the repository. These are the results for the five sample clips:
 
 | Clip | Shots found | False shots | Median distance from hand mark |
 | --- | --- | --- | --- |
 | `protean` (30 fps) | 15 of 15 | 0 | 0.7 in |
-| `strix-comparison-part-1` (30 fps) | 13 of 15 | 0 | 0.7 in |
+| `strix-comparison-part-1` (30 fps) | 13 of 15 | 0 | 0.8 in |
 | `strix-followup` (60 fps) | 15 of 15 | 0 | 1.1 in |
-| `strix-gopro-120fps` (120 fps) | 15 of 15 | 0 | 2.9 in (see below) |
+| `strix-gopro-120fps` (120 fps) | 15 of 15 | 0 | 2.6 in (see below) |
+| `samsung-240fps` (240 fps) | 15 of 15 | 0 | see below |
 
 The marks for the 120 fps clip were read from a picture of the finished plot, which does not say which mark belongs to which shot, so its distance is not a measure of accuracy. On average those marks lie about 2.5 in back toward the shooter, where the dart is still in the air. In the footage, the detected positions match the place where the dart turns around.
+
+The marks for the 240 fps clip are the detected positions, checked by eye against the frames, with one corrected by hand. They show whether a change makes things worse, not how accurate the detector is.
 
 A few shots were 3 to 9 in off, so do not skip the review step. The settings were developed with these clips, so expect other footage to do somewhat worse.
 
@@ -214,6 +234,7 @@ To add your own clip, create a file like this in `tools/clips`:
 - `shots`: the hits you marked by hand. The app's CSV export gives you `frame`, `video_x_px` and `video_y_px`.
 - `"dots": true` instead of `shots`: reads blue dots already drawn into the clip.
 - `from`, `to` (optional): first and last frame to use.
+- `speed` (optional): how many times slower the file plays than it was filmed, such as `8` for 240 fps saved as 30.
 - `options` (optional): detector settings to try, such as `{ "sensitivity": 1.5 }`.
 
 ### Settings
@@ -228,6 +249,8 @@ Try **Sensitivity** and **Darts enter the picture from** in the app first. The r
 | `approach` | `auto` | Side the darts come from |
 | `HISTORY` | 9 | Frames in the background model |
 | `LOW`, `HIGH` | 9, 24 | Change needed to belong to a dart, and to count as one |
+| `NOISE_LOW`, `NOISE_HIGH` | 2.5, 8 | The same limits as multiples of the picture noise, used in noisy clips |
+| `COLORED`, `ONE_COLOR` | 0.75, 0.8 | How clearly the darts must have one color before shadows are left out |
 | `BORDER` | 0.3 | Width of the watched area beside the paper, as a share of its size |
 
 Change one value at a time, and run the backtest on every clip you have. A change that helps one clip can harm another.

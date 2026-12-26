@@ -1,6 +1,6 @@
-import { openVideo, convertToH264, UnsupportedVideoError } from './video.js';
-import { analyze } from './analyze.js';
-import { workOf, writeProject, readProject, fitWork } from './project.js';
+import { openVideo, captureRate, convertToH264, UnsupportedVideoError } from './video.js';
+import { analyze, findEnds } from './analyze.js';
+import { workOf, writeProject, readProject, fitWork, timeFactor } from './project.js';
 import { isValidQuad, pointInPolygon } from './geometry.js';
 import { DEFAULTS } from './detector.js';
 import { PaperView } from './paper-view.js';
@@ -30,7 +30,7 @@ const app = {
   save() {
     if (!app.file) return;
     try {
-      localStorage.setItem(storageKey(app.file), JSON.stringify(workOf(app)));
+      localStorage.setItem(storageKey(app.file), JSON.stringify({ ...workOf(app), fps: app.video.fps }));
     } catch { /* private browsing or full storage: the session still works */ }
   },
 
@@ -86,13 +86,18 @@ async function load(file) {
       try { return await openVideo(file); } catch (e) {
         if (!(e instanceof UnsupportedVideoError) && !(e instanceof DOMException)) throw e;
         $('busy-text').textContent = 'This browser cannot play this format directly, so the clip is being converted on your computer. This can take several minutes.';
-        return openVideo(await convertToH264(file, progress, signal));
+        const rate = await captureRate(file).catch(() => 0);
+        return openVideo(await convertToH264(file, progress, signal), rate);
       }
     });
     app.file = file;
     app.video = video;
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(storageKey(file))); } catch { /* start fresh */ }
+    if (saved) {
+      const { fps, ...work } = saved, k = timeFactor(fps, video);
+      saved = { ...work, ...(work.range && { range: work.range.map((t) => t * k) }) };
+    }
     let fromProject = false, otherClip = '';
     if (pending && pending.clip.size !== file.size) otherClip = pending.clip.name;
     else if (pending) {
@@ -102,12 +107,13 @@ async function load(file) {
     }
     $('current-name').textContent = file.name;
     $('current').hidden = false;
-    $('clip-name').textContent = `${file.name}, ${Math.round(video.fps)} fps, ${video.duration.toFixed(1)} s`;
+    $('clip-name').textContent = `${file.name}, ${Math.round(video.fps)} fps${video.savedFps ? ` slow motion, saved as ${Math.round(video.savedFps)} fps` : ''}, ${video.duration.toFixed(1)} s`;
     begin(saved);
     if (fromProject) app.save();
     if (otherClip) app.notify(`This is not the clip of your project file, so it was opened without it. The project belongs to ${otherClip}.`);
     else if (fromProject) app.notify('Your work from the project file has been opened.');
     else if (saved?.shots.length) app.notify('Your earlier work on this clip has been restored. To begin again, press Start over on the Clip page.');
+    else if (video.savedFps) app.notify(`This clip was filmed at ${Math.round(video.fps)} fps and saved to play ${Math.round(video.fps / video.savedFps)} times slower. The app uses the real speed.`);
     else if (video.fps < 50) app.notify('This clip has a low frame rate, so some darts may never appear on the paper. Check for missed shots during review.');
   } catch (e) {
     if (e.name !== 'AbortError') { console.error(e); app.notify(`The clip could not be opened. ${e.message}`); }
@@ -155,14 +161,14 @@ $('suggest').onclick = async () => {
   views.trim.preview.pause();
   const { video } = app;
   try {
-    const shots = await app.busy('Looking for the first and last shot…', (onProgress, signal) =>
-      analyze(video, app.papers, { from: 0, to: video.frameCount - 1, options: app.settings, onProgress, signal, rough: true }));
-    if (!shots.length) return app.notify('No shots were found in the quick scan. Check the paper corners, or set the markers by hand.');
-    const [first, last] = [shots[0], shots.at(-1)].map((s) => video.times[s.frame]);
+    const ends = await app.busy('Looking for the first and last shot…', (onProgress, signal) =>
+      findEnds(video, app.papers, { options: app.settings, onProgress, signal }));
+    if (!ends) return app.notify('No shots were found in the quick scan. Check the paper corners, or set the markers by hand.');
+    const [first, last] = ends.map((f) => video.times[f]);
     app.range = [Math.max(0, first - SPARE), Math.min(video.duration, last + SPARE)];
     app.save();
     app.go('trim');
-    app.notify(`The quick scan saw ${shots.length === 1 ? 'one shot' : `${shots.length} shots`} between ${first.toFixed(1)} and ${last.toFixed(1)} s, and the markers are set just outside. Check that no shot lies beyond them.`);
+    app.notify(`The first shot was seen at ${first.toFixed(1)} s and the last at ${last.toFixed(1)} s, and the markers are set just outside. Check that no shot lies beyond them.`);
   } catch (e) {
     if (e.name !== 'AbortError') { console.error(e); app.notify(`The scan stopped. ${e.message}`); }
   }

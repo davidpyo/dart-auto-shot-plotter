@@ -36,3 +36,13 @@ test('other and damaged files are refused, and unknown content is dropped', () =
   assert.equal('evil' in w.shots[0], false);
   assert.equal(w.settings.approach, 'auto');
 });
+
+test('times from before slow motion was corrected are converted, and later ones are kept', () => {
+  const video = { frameCount: 2400, duration: 10, fps: 240, savedFps: 30, frameAt: (t) => Math.round(t * 240) };
+  const work = { papers: [], range: [16, 40], shots: [{ frame: 600, time: 20, x: 1, y: 2 }] };
+  const old = fitWork({ clip: { frames: 2000 }, work }, video); // another number of frames, so the time decides
+  assert.deepEqual(old.range, [2, 5]);
+  assert.equal(old.shots[0].frame, 600);
+  assert.deepEqual(fitWork({ clip: { frames: 2400, fps: 240 }, work: { ...work, range: [2, 5] } }, video).range, [2, 5]);
+  assert.deepEqual(fitWork({ clip: { frames: 2400 }, work: { ...work, range: [2, 5] } }, { ...video, savedFps: undefined }).range, [2, 5]);
+});

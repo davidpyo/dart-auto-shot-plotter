@@ -33,6 +33,52 @@ export async function hideUserData(file) {
   return new Blob([...parts, file.slice(done)]);
 }
 
+/**
+ * Rate at which the camera took the frames, or 0 if the file does not say. Samsung and other Android
+ * phones save slow motion as a 30 fps video and note the real rate in the header, as
+ * moov/meta/keys and moov/meta/ilst, under the name com.android.capture.fps.
+ */
+export async function captureRate(file) {
+  const boxes = async (from, end, want) => {
+    const found = {};
+    for (let at = from; at + 8 <= end;) {
+      const head = new DataView(await file.slice(at, at + 16).arrayBuffer());
+      const type = String.fromCharCode(...[4, 5, 6, 7].map((i) => head.getUint8(i)));
+      let size = head.getUint32(0), start = 8;
+      if (size === 1 && head.byteLength === 16) { size = Number(head.getBigUint64(8)); start = 16; }
+      if (size === 0) size = end - at;
+      if (size < start || at + size > end) break;
+      if (want.includes(type)) found[type] = [at + start, at + size];
+      at += size;
+    }
+    return found;
+  };
+  const { moov } = await boxes(0, file.size, ['moov']);
+  const { meta } = moov ? await boxes(...moov, ['meta']) : {};
+  if (!meta) return 0;
+  let parts = await boxes(...meta, ['keys', 'ilst']);
+  if (!parts.keys) parts = await boxes(meta[0] + 4, meta[1], ['keys', 'ilst']); // the MP4 form has four more bytes
+  if (!parts.keys || !parts.ilst) return 0;
+  const [keys, list] = await Promise.all([parts.keys, parts.ilst].map(async ([a, b]) => new DataView(await file.slice(a, b).arrayBuffer())));
+  let number = 0;
+  for (let at = 8, i = 1; at + 8 <= keys.byteLength; i++) { // version, count, then entries: size, 'mdta', name
+    const size = keys.getUint32(at);
+    if (size < 8 || at + size > keys.byteLength) break;
+    if (new TextDecoder().decode(new Uint8Array(keys.buffer, at + 8, size - 8)) === 'com.android.capture.fps') number = i;
+    at += size;
+  }
+  for (let at = 0; number && at + 28 <= list.byteLength;) { // entries: size, number of the name, then a data box
+    const size = list.getUint32(at);
+    if (size < 8) break;
+    if (list.getUint32(at + 4) === number) {
+      const isFloat = list.getUint32(at + 16) === 23, rate = isFloat ? list.getFloat32(at + 24) : 0;
+      return rate > 0 && rate < 10000 ? rate : 0;
+    }
+    at += size;
+  }
+  return 0;
+}
+
 async function readHeader(original) {
   const file = await hideUserData(original);
   return new Promise((resolve, reject) => {
@@ -65,7 +111,8 @@ function decoderDescription(mp4, trackId) {
   return undefined;
 }
 
-export async function openVideo(file) {
+/** Opens a clip. `rate` is the camera's frame rate, for a converted copy that has lost the note about it. */
+export async function openVideo(file, rate) {
   if (typeof VideoDecoder === 'undefined')
     throw new Error('This browser has no WebCodecs support. Use a current version of Chrome, Edge, Safari or Firefox.');
   const { mp4, info } = await readHeader(file);
@@ -94,6 +141,7 @@ export async function openVideo(file) {
   const [a, b] = track.matrix;
   const rotation = ((Math.round(Math.atan2(b, a) / (Math.PI / 2)) * 90) + 360) % 360;
   const video = new Video(file, config, samples, rotation);
+  video.correctSlowMotion(rate ?? await captureRate(file).catch(() => 0));
   // Firefox copies every frame back from the graphics card to draw it. That is slow and sometimes fails.
   if (/Firefox\//.test(navigator.userAgent)) await video.useSoftware();
   await video.decode(0, 0, () => {}); // proves the decoder really works on this file
@@ -119,6 +167,29 @@ export class Video {
     const n = this.frameCount;
     this.fps = n > 1 ? (n - 1) / this.times[n - 1] : 30;
     this.duration = this.times[n - 1] + 1 / this.fps;
+  }
+
+  /** What a worker needs to open the same clip with Video.from(). */
+  parts() {
+    const { file, config, samples, rotation, times, fps, duration } = this;
+    return { file, config, samples, rotation, times, fps, duration };
+  }
+
+  static from({ file, config, samples, rotation, ...timing }) {
+    return Object.assign(new Video(file, config, samples, rotation), timing);
+  }
+
+  /**
+   * Sets the real times of a clip that was saved to play slower than it was filmed. Times in the file
+   * are kept as they are if the camera's rate is not clearly higher.
+   */
+  correctSlowMotion(rate) {
+    if (!(rate > this.fps * 1.5)) return;
+    this.savedFps = this.fps;
+    const k = this.fps / rate;
+    this.times = this.times.map((t) => t * k);
+    this.duration *= k;
+    this.fps = rate;
   }
 
   frameAt(time) {

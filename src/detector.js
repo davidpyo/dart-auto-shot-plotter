@@ -14,8 +14,12 @@ export const DEFAULTS = {
 };
 
 const HISTORY = 9; // background frames kept
+const SETTLED = 5; // background frames needed before anything is compared with them
+const BACKGROUND_FPS = 90; // most background frames taken per second, so that a dart in slow motion does not become background
 const LOW = 9; // change needed to belong to a blob (sum over R, G, B)
 const HIGH = 24; // change needed somewhere in the blob
+const NOISE_LOW = 2.5, NOISE_HIGH = 8; // the same two limits as multiples of the picture noise, for noisy clips
+const NOISE_FRAMES = 31; // frames over which the noise is measured
 const BORDER = 0.3; // watched border, as a share of the paper's size
 const BESIDE_GAP = 0.3; // seconds around a normal hit in which sightings beside the paper are ignored
 const TURN_WITHIN = 0.06; // seconds a dart can be in view before it hits
@@ -23,7 +27,21 @@ const FASTER_IN = 1.5; // a dart flies in at least this many times faster than i
 const FLYING = 0.7; // a dart that covers less than this share of its flight speed has hit since the last frame
 const BOUNCE_FRAMES = 3; // frames after the hit used to follow the bounce
 const FLICKER = 0.05; // changes weaker than this share of a typical dart in the clip are dropped
+const TINT = 24, TINT_SHARE = 0.45; // a colored pixel has at least this change of color, out of 256, and as a share of its whole change
+const VIVID = 0.7; // same share, from which a pixel counts even if its color is not the usual one, such as a tip of another color
+// Shadows are only left out if the darts have one solid color. Otherwise gray parts of a dart would go too.
+const COLORED = 0.75; // in most events, a sighting must have at least this share of colored pixels
+const ONE_COLOR = 0.8; // how well their colors must agree, from 0 to 1
+const SPECK = 0.3; // a piece or sighting weaker than this share of the dart is not followed
+const IN_VIEW = 0.0085; // seconds. Anything seen for a shorter time is not a dart
+const LONE_CONTRAST = 1.4; // how far above the limit a sighting in a single frame must be for the quick scan
+const AROUND = 0.02; // seconds before and after a sighting in which others beside the paper support it
+const BESIDE_LEAST = 0.15; // a sighting beside the paper must be this strong, compared with a typical dart in the clip
 const BESIDE_LASTS = 0.5; // seconds. Longer movement beside the paper is not a passing dart
+// What a sighting needs to count as a dart by itself, without comparing it with the rest of the clip.
+// Shadows of people are larger and fainter. Strength is a share of the paper's area.
+const CLEAR = { area: 0.08, contrast: 1.5, onPaper: 0.1, beside: 0.25 };
+const PER_PIXEL = ['pixels', 'values', 'tints', 'warm', 'cool']; // lists of a blob with one entry per pixel
 const SIDES = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 
 /** 3x3 mean of one colour channel of an RGBA image. Edges repeat. */
@@ -34,6 +52,28 @@ function blurChannel(rgba, channel, w, h, rows, out) {
   for (let y = 0; y < h; y++) {
     const o = y * w, up = y ? o - w : o, down = y < h - 1 ? o + w : o;
     for (let x = 0; x < w; x++) out[o + x] = (rows[up + x] + rows[o + x] + rows[down + x]) / 9;
+  }
+}
+
+/** Median of nine images. The fixed order of comparisons is much faster than sorting. */
+function medianOfNine([A, B, C, D, E, F, G, H, I], out) {
+  for (let i = 0; i < out.length; i++) {
+    let a = A[i], b = B[i], c = C[i], d = D[i], e = E[i], f = F[i], g = G[i], h = H[i], j = I[i], t;
+    // Sort each row of three.
+    if (a > b) { t = a; a = b; b = t; } if (b > c) { t = b; b = c; c = t; } if (a > b) { t = a; a = b; b = t; }
+    if (d > e) { t = d; d = e; e = t; } if (e > f) { t = e; e = f; f = t; } if (d > e) { t = d; d = e; e = t; }
+    if (g > h) { t = g; g = h; h = t; } if (h > j) { t = h; h = j; j = t; } if (g > h) { t = g; g = h; h = t; }
+    // The median lies between the highest low value, the middle of the middle ones, and the lowest high value.
+    if (d > a) a = d;
+    if (g > a) a = g;
+    if (f < c) c = f;
+    if (j < c) c = j;
+    if (b > e) { t = b; b = e; e = t; }
+    if (h < e) e = h;
+    if (b > e) e = b;
+    if (a > e) { t = a; a = e; e = t; }
+    if (c < e) e = c;
+    out[i] = a > e ? a : e;
   }
 }
 
@@ -69,6 +109,7 @@ function neighbourRange(src, w, h, radius, tmpLo, tmpHi, lo, hi) {
 
 const min = (a, b) => (a < b ? a : b);
 const max = (a, b) => (a > b ? a : b);
+const strongest = (event) => event.reduce((m, f) => max(m, f.main.sum), 0);
 const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 
 export class ShotDetector {
@@ -98,13 +139,18 @@ export class ShotDetector {
       for (let i = 0; i < n; i++)
         if (!this.mask[i] && !this.border[i] && pointInPolygon([i % width, (i / width) | 0], grown)) this.border[i] = k + 1;
     });
+    this.areas = areas;
     this.minArea = areas.map((a) => Math.max(10, a * 0.0005));
     this.joinDistance = areas.map((a) => Math.sqrt(a) * 0.1);
     this.history = [];
     this.bgAge = Infinity;
     this.lo = [0, 1, 2].map(() => new Uint8Array(n));
     this.hi = [0, 1, 2].map(() => new Uint8Array(n));
-    this.median = new Uint8Array(n);
+    this.median = [0, 1, 2].map(() => new Uint8Array(n));
+    this.lastKept = -Infinity;
+    this.noise = [];
+    this.interval = Infinity; // shortest time between two frames
+    this.lastTime = -Infinity;
     this.tmpLo = new Uint8Array(n);
     this.tmpHi = new Uint8Array(n);
     this.rows = new Uint16Array(n);
@@ -114,12 +160,28 @@ export class ShotDetector {
     this.active = [];
   }
 
+  /** Forgets the background. Call this before frames that do not follow the last one. */
+  restart() {
+    this.history = [];
+    this.bgAge = Infinity;
+    this.lastKept = -Infinity;
+    this.noise = [];
+  }
+
+  /** Takes over what other detectors saw in other parts of the clip, as { active, interval }. */
+  merge(others) {
+    this.active = [...this.active, ...others.flatMap((o) => o.active)].sort((a, b) => a.index - b.index);
+    this.interval = others.reduce((m, o) => min(m, o.interval), this.interval);
+  }
+
   #rebuildBackground() {
-    const { w, h, history, median } = this;
+    const { w, h, history } = this;
     const n = w * h, m = history.length, v = new Uint8Array(m);
     for (let c = 0; c < 3; c++) {
+      const median = this.median[c];
       const planes = history.map((f) => f[c]);
-      for (let i = 0; i < n; i++) {
+      if (m === 9) medianOfNine(planes, median);
+      else for (let i = 0; i < n; i++) {
         for (let k = 0; k < m; k++) {
           const x = planes[k][i];
           let j = k;
@@ -136,6 +198,8 @@ export class ShotDetector {
   /** Feed frames in display order. `time` is in seconds. */
   push(rgba, index, time) {
     const { w, h, mask, border, diff } = this;
+    if (time !== this.lastTime) this.interval = min(this.interval, Math.abs(time - this.lastTime));
+    this.lastTime = time;
     const n = w * h;
     const planes = [0, 1, 2].map((c) => {
       const out = new Uint8Array(n);
@@ -143,37 +207,79 @@ export class ShotDetector {
       return out;
     });
     let blobs = [];
-    if (this.history.length >= 3) {
+    if (this.history.length >= SETTLED) {
       if (this.bgAge >= 3) this.#rebuildBackground();
-      this.bgAge++;
       diff.fill(0);
+      const shifts = planes.map((p, c) => this.#brightnessShift(p, this.median[c]));
       for (let c = 0; c < 3; c++) {
-        const p = planes[c], lo = this.lo[c], hi = this.hi[c];
+        const p = planes[c], lo = this.lo[c], hi = this.hi[c], shift = shifts[c];
         for (let i = 0; i < n; i++) {
           if (!mask[i] && !border[i]) continue;
-          if (p[i] > hi[i]) diff[i] += p[i] - hi[i];
-          else if (p[i] < lo[i]) diff[i] += lo[i] - p[i];
+          const v = p[i] - shift;
+          if (v > hi[i]) diff[i] += v - hi[i];
+          else if (v < lo[i]) diff[i] += lo[i] - v;
         }
       }
+      this.#measureNoise();
+      Object.assign(this, { planes, shifts });
       this.label.fill(0);
       blobs = this.#findBlobs(mask);
       const outside = this.#findBlobs(border);
-      if (blobs.length || outside.length) this.active.push({ index, time, blobs, outside });
+      if (blobs.length || outside.length) this.active.push({ index, time, blobs, outside, areaFactor: this.areaFactor, high: this.high });
     }
-    this.history.push(planes);
-    if (this.history.length > HISTORY) this.history.shift();
+    if (time - this.lastKept > 0.99 / BACKGROUND_FPS) {
+      this.lastKept = time;
+      this.bgAge++;
+      this.history.push(planes);
+      if (this.history.length > HISTORY) this.history.shift();
+    }
     return blobs;
   }
 
+  /** How much brighter the whole paper is than its background. Room lights flicker in slow motion. */
+  #brightnessShift(plane, background) {
+    const count = new Uint32Array(511);
+    let n = 0;
+    for (let i = 0; i < plane.length; i += 3) if (this.mask[i]) { count[plane[i] - background[i] + 255]++; n++; }
+    let k = 0;
+    for (let seen = count[0]; seen < n / 2; seen += count[k]) k++;
+    return k - 255;
+  }
+
+  /**
+   * A shadow darkens red, green and blue by the same share. This measures how far a change is from
+   * that: its size, then red against green and blue, and blue against green.
+   */
+  #tintAt(i) {
+    const { planes, shifts, median } = this;
+    const share = (c) => (planes[c][i] - shifts[c] - median[c][i]) / (median[c][i] + 16);
+    const r = share(0), g = share(1), b = share(2);
+    return [256 * (max(r, max(g, b)) - min(r, min(g, b))), 256 * (r - (g + b) / 2), 222 * (b - g)];
+  }
+
+  /** Sets the limits from the change that nine in ten pixels stay below. Darts are too small and too brief to count. */
+  #measureNoise() {
+    const { diff, mask, border, noise } = this, count = new Uint32Array(766);
+    let n = 0;
+    for (let i = 0; i < diff.length; i++) if (mask[i] || border[i]) { count[diff[i]]++; n++; }
+    let k = 0;
+    for (let seen = count[0]; seen < n * 0.9; seen += count[k]) k++;
+    noise.push(k);
+    if (noise.length > NOISE_FRAMES) noise.shift();
+    const level = median(noise);
+    this.low = max(LOW, NOISE_LOW * level) / this.opt.sensitivity;
+    this.high = max(HIGH, NOISE_HIGH * level) / this.opt.sensitivity;
+    this.areaFactor = max(1, level / this.opt.sensitivity); // specks of noise are larger in a noisy picture
+  }
+
   #findBlobs(mask) {
-    const { w, h, diff, label, stack } = this;
-    const low = LOW / this.opt.sensitivity, high = HIGH / this.opt.sensitivity;
+    const { w, h, diff, label, stack, low, high } = this;
     const blobs = [];
     let next = 0;
     for (let s = 0; s < diff.length; s++) {
       if (!mask[s] || label[s] || diff[s] < low) continue;
       next++;
-      const pixels = [], values = [];
+      const pixels = [], values = [], tints = [], warm = [], cool = [];
       let top = 0, peak = 0, sum = 0, sx = 0, sy = 0;
       const box = [w, h, 0, 0];
       stack[top++] = s;
@@ -182,6 +288,8 @@ export class ShotDetector {
         const i = stack[--top], x = i % w, y = (i / w) | 0, d = diff[i];
         pixels.push(i);
         values.push(d);
+        const [t, a, b] = this.#tintAt(i);
+        tints.push(t); warm.push(a); cool.push(b);
         peak = max(peak, d);
         sum += d; sx += d * x; sy += d * y;
         box[0] = min(box[0], x); box[1] = min(box[1], y); box[2] = max(box[2], x); box[3] = max(box[3], y);
@@ -192,8 +300,8 @@ export class ShotDetector {
           }
       }
       const paper = mask[s] - 1;
-      if (peak < high || pixels.length < this.minArea[paper]) continue;
-      blobs.push({ paper, area: pixels.length, peak, sum, cx: sx / sum, cy: sy / sum, box, pixels, values });
+      if (peak < high || pixels.length < this.minArea[paper] * this.areaFactor) continue;
+      blobs.push({ paper, area: pixels.length, peak, sum, cx: sx / sum, cy: sy / sum, box, pixels, values, tints, warm, cool });
     }
     return this.#joinFragments(blobs);
   }
@@ -212,11 +320,90 @@ export class ShotDetector {
       host.cy = (host.cy * host.sum + b.cy * b.sum) / sum;
       host.sum = sum;
       host.area += b.area;
-      host.pixels = host.pixels.concat(b.pixels);
-      host.values = host.values.concat(b.values);
+      for (const key of PER_PIXEL) host[key] = host[key].concat(b[key]);
       host.box = [0, 1, 2, 3].map((k) => (k < 2 ? min : max)(host.box[k], b.box[k]));
     }
     return joined;
+  }
+
+  /** Whether a pixel of a blob has a color of its own. Shadows can look a little blue, but not like the darts. */
+  #isColored({ tints, values, warm, cool }, k, usual) {
+    const t = tints[k];
+    if (t <= max(TINT, TINT_SHARE * values[k])) return false;
+    return !usual || t > VIVID * values[k] || warm[k] * usual[0] + cool[k] * usual[1] > 0;
+  }
+
+  /** Splits chosen pixels of a blob into connected pieces, and leaves out specks beside the strongest piece. */
+  #mainPieces(blob, chosen) {
+    const { w } = this, at = new Map(chosen.map((k) => [blob.pixels[k], k])), pieces = [];
+    for (const [start, first] of at) {
+      if (!at.delete(start)) continue;
+      const piece = { keys: [first], sum: 0 }, stack = [start];
+      while (stack.length) {
+        const i = stack.pop();
+        for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) {
+          const j = i + y * w + x, k = at.get(j);
+          if (k !== undefined) { at.delete(j); piece.keys.push(k); stack.push(j); }
+        }
+      }
+      for (const k of piece.keys) piece.sum += blob.values[k];
+      pieces.push(piece);
+    }
+    const strongest = pieces.reduce((m, p) => max(m, p.sum), 0);
+    return pieces.filter((p) => p.sum >= strongest * SPECK).flatMap((p) => p.keys);
+  }
+
+  /** If the darts in this clip are colored, takes the shadows they cast out of all sightings. */
+  #dropShadows(frames) {
+    const events = this.#group(frames.map((f) => ({ ...f, all: [...f.blobs, ...f.outside] })), 'all').map((t) => t.flatMap((f) => f.all));
+    // The usual color of a dart. Every event counts the same, however large the thing that moved.
+    const usual = [0, 0];
+    for (const blobs of events) {
+      let warm = 0, cool = 0, total = 0;
+      for (const b of blobs)
+        b.warm.forEach((h, k) => { if (this.#isColored(b, k)) { warm += h; cool += b.cool[k]; total += Math.hypot(h, b.cool[k]); } });
+      if (total) { usual[0] += warm / total; usual[1] += cool / total; }
+    }
+    const share = events.map((blobs) => blobs.reduce((most, b) => {
+        const n = b.tints.reduce((s, _, k) => s + this.#isColored(b, k, usual), 0);
+        return n > 2 * this.minArea[b.paper] ? max(most, n / b.area) : most;
+      }, 0));
+    if (!share.length || median(share) < COLORED || Math.hypot(...usual) < ONE_COLOR * events.length) return frames;
+    const colored = (b, areaFactor) => {
+      const keep = this.#mainPieces(b, b.pixels.map((_, k) => k).filter((k) => this.#isColored(b, k, usual)));
+      if (keep.length < this.minArea[b.paper] * areaFactor) return null;
+      const out = { paper: b.paper, area: keep.length, peak: 0, sum: 0, cx: 0, cy: 0, box: [this.w, this.h, 0, 0],
+        ...Object.fromEntries(PER_PIXEL.map((key) => [key, keep.map((k) => b[key][k])])) };
+      out.pixels.forEach((i, k) => {
+        const x = i % this.w, y = (i / this.w) | 0, v = out.values[k];
+        out.peak = max(out.peak, v);
+        out.sum += v; out.cx += v * x; out.cy += v * y;
+        out.box = [min(out.box[0], x), min(out.box[1], y), max(out.box[2], x), max(out.box[3], y)];
+      });
+      out.cx /= out.sum; out.cy /= out.sum;
+      return out;
+    };
+    this.shadowsLeftOut = true;
+    const strip = (f, key) => f[key].map((b) => colored(b, f.areaFactor)).filter(Boolean);
+    return frames.map((f) => ({ ...f, blobs: strip(f, 'blobs'), outside: strip(f, 'outside') }))
+      .filter((f) => f.blobs.length || f.outside.length);
+  }
+
+  /** Numbers of the frames in which something was seen that is clearly a dart. */
+  clearSightings() {
+    return [['blobs', CLEAR.onPaper], ['outside', CLEAR.beside]].flatMap(([key, strength]) => {
+      const clear = (f) => f[key].some((b) => b.area <= CLEAR.area * this.areas[b.paper] &&
+        b.peak >= CLEAR.contrast * f.high && b.sum >= strength * this.areas[b.paper]);
+      return this.#group(this.active.filter(clear), key).flat();
+    }).map((f) => f.index).sort((a, b) => a - b);
+  }
+
+  /** Numbers of the frames in which something that may be a dart was seen. */
+  sightings() {
+    // Noise shows up in one frame only. If the frames are too far apart to require two, it must stand out more.
+    return ['blobs', 'outside'].flatMap((key) => this.#group(this.active.filter((f) => f[key].length), key)
+      .filter((t) => t.length > 1 || this.interval > 0.015 || t[0].main.peak >= LONE_CONTRAST * t[0].high).flat())
+      .map((f) => f.index).sort((a, b) => a - b);
   }
 
   /**
@@ -224,7 +411,14 @@ export class ShotDetector {
    * `note` is 'beside' when the dart was only caught next to the paper and the position is a guess.
    */
   finish() {
-    const events = this.#dropFlicker(this.#group(this.active.filter((f) => f.blobs.length), 'blobs'));
+    this.active = this.#dropShadows(this.active);
+    const events = this.#dropFlicker(this.#group(this.active.filter((f) => f.blobs.length), 'blobs')).filter((t) => {
+      if (!this.shadowsLeftOut) return true;
+      // A faint rest on the paper, while the dart is in plain view beside it, belongs to the shadow.
+      const beside = this.active.filter((f) => f.time >= t[0].time - AROUND && f.time <= t[t.length - 1].time + AROUND)
+        .flatMap((f) => f.outside).reduce((m, b) => max(m, b.sum), 0);
+      return strongest(t) >= SPECK * beside;
+    });
     this.side = SIDES[this.opt.approach] || this.#estimateSide(events);
     const tracks = events.map((t) => (this.side ? this.#followDart(t) : t));
     this.flight = this.#flightVelocity(tracks);
@@ -232,9 +426,10 @@ export class ShotDetector {
     if (this.side) {
       const near = (f) => events.some((t) =>
         f.time >= t[0].time - BESIDE_GAP && f.time <= t[t.length - 1].time + BESIDE_GAP);
+      const least = events.length < 5 ? 0 : median(events.map(strongest)) * BESIDE_LEAST;
       const beside = this.#group(this.active.filter((f) => f.outside.length && !near(f)), 'outside');
       for (const t of beside) {
-        const shot = this.#toBesideShot(t);
+        const shot = strongest(t) >= least && this.#toBesideShot(t);
         if (shot) shots.push(shot);
       }
     }
@@ -244,7 +439,7 @@ export class ShotDetector {
   /** Noise can pass the limits for a frame or two, but it is far weaker than the darts in the same clip. */
   #dropFlicker(events) {
     if (events.length < 5) return events;
-    const strength = events.map((t) => t.reduce((m, f) => max(m, f.main.sum), 0));
+    const strength = events.map(strongest);
     const least = median(strength) * FLICKER;
     return events.filter((_, k) => strength[k] >= least);
   }
@@ -291,7 +486,10 @@ export class ShotDetector {
       if (last && f.time - last[last.length - 1].time <= this.opt.minGap) last.push({ ...f, main });
       else events.push([{ ...f, main }]);
     }
-    return events;
+    // A dart can be in front of the paper for a single frame, but it is then seen beside it too.
+    const least = Math.floor(IN_VIEW / this.interval);
+    return events.filter((t) => t.length > least ||
+      this.active.filter((f) => f.time >= t[0].time - AROUND && f.time <= t[t.length - 1].time + AROUND).length > least);
   }
 
   /**
@@ -347,10 +545,10 @@ export class ShotDetector {
     for (const f of track.slice(1)) {
       const tip = this.#tip(f.main);
       const step = tip.reach - best.tip.reach;
-      if (step <= 0 || step < FLYING * speed * (f.time - best.f.time)) break;
+      if (f.main.sum < SPECK * best.f.main.sum || step <= 0 || step < FLYING * speed * (f.time - best.f.time)) break;
       best = { f, tip };
     }
-    const score = max(best.f.main.sum, first.main.sum);
+    const score = strongest(track);
     const { f, tip } = this.#impact(track, best) || best;
     return { index: f.index, time: f.time, x: tip.x, y: tip.y, paper: f.main.paper, score,
       confidence: min(1, score / 10000), note: '' };

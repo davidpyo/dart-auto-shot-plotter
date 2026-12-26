@@ -71,3 +71,48 @@ test('a faint flicker among real darts is dropped', () => {
   assert.equal(run({ ...darts, 95: [70, 120, 6, 186] }, { frames: 110 }).length, 5);
   assert.equal(run({ 95: [70, 120, 6, 186] }, { frames: 110 }).length, 1); // seen, so it is the comparison that drops it
 });
+
+/** A noisy picture at 240 fps. Red darts fly in from the left and bounce back, and their gray shadows fall away below. */
+function runSlowMotion(hits, { frames = 200, shadow = true, person = 0, noise = 22, result = (d) => d.finish() } = {}) {
+  const d = new ShotDetector(W, H, [paper]);
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let f = 0; f < frames; f++) {
+    const px = new Uint8ClampedArray(W * H * 4), flicker = f % 2 ? 6 : 0;
+    const patches = Array.from({ length: 400 }, () => (random() - 0.5) * noise); // blotches, 10 pixels wide
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const base = (x >= 40 && x < 160 && y >= 30 && y < 170 ? 170 : 120) + flicker + patches[((y / 10) | 0) * 20 + ((x / 10) | 0)];
+        let color = [base, base * 0.9, base * 0.75];
+        if (person && f >= person && x < 40 + (f - person) * 4) color = color.map((v) => v * 0.9); // a faint, large shadow
+        for (const [frame, hx, hy] of hits) {
+          const t = f - frame;
+          if (t < 0 || t > 6) continue;
+          const tip = hx - t * 8;
+          if (shadow && x > hx - 6 && x <= hx + 2 && y > hy + 6 + t * 10 && y < hy + 30 + t * 10) color = color.map((v) => v * 0.6);
+          if (x <= tip && x > tip - 26 && Math.abs(y - hy) < 5) color = [170, 40, 45];
+        }
+        px.set([...color, 255], (y * W + x) * 4);
+      }
+    d.push(px, f, f / 240);
+  }
+  return result(d);
+}
+
+test('noise and flickering light in slow motion are not shots', () => {
+  assert.equal(runSlowMotion([]).length, 0);
+});
+
+test('in slow motion each dart is found once, at its tip and not at its shadow', () => {
+  const hits = [[60, 110, 60], [130, 120, 90]];
+  const shots = runSlowMotion(hits);
+  assert.equal(shots.length, 2);
+  shots.forEach((s, k) => assert.ok(Math.hypot(s.x - hits[k][1], s.y - hits[k][2]) < 8, `${s.index}: ${s.x}, ${s.y}`));
+});
+
+test('a dart is recognized by itself, and the large shadow of a person is not one', () => {
+  const result = (d) => d.clearSightings();
+  assert.deepEqual(runSlowMotion([], { person: 60, noise: 6, result }), []);
+  const seen = runSlowMotion([[130, 110, 80]], { person: 60, noise: 6, result });
+  assert.ok(seen.length && seen.every((f) => f >= 130 && f <= 137), seen.join());
+});

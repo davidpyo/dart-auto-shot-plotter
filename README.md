@@ -71,6 +71,7 @@ The app needs to see at least three of the four markers. This has been tested wi
 - Film at a slight angle, as close to straight on as you safely can. Keep the camera still, with the whole paper in view.
 - Fix the paper to a flat surface, in bright, even light.
 - Use the highest frame rate your camera has, 60 fps or more. At 30 fps some darts hit and leave between two frames.
+- Slow motion from Samsung and other Android phones is saved as a 30 fps video that plays slowly. The app reads the real frame rate from the file and corrects the timing, without converting anything. Use the original file, because editing or sending it through a chat app can remove that information.
 - Trim the clip as needed, or set the start and end in the app.
 - Use footage with no marks drawn on it. Moving or drawn-in marks look like darts.
 
@@ -80,7 +81,7 @@ The app needs to see at least three of the four markers. This has been tested wi
 
 ## How detection works
 
-`src/detector.js` compares each frame with the median of the last nine. It ignores changes that a paper shifting by up to 2 pixels would explain. What is left is the dart. The hit is the tip of the dart in the last frame before it bounces back. If the clip is fast enough to show the dart flying in, the hit is worked out between frames, as the point where the path in and the path of the bounce meet. A dart seen only beside the paper is reported with a guessed position and flagged.
+The search has two passes. A quick look at small frames finds the moments when something moves at the paper, and only those moments are searched in full detail. `src/detector.js` compares each frame with the median of nine earlier ones. It ignores changes that a paper shifting by up to 2 pixels would explain. What is left is the dart. The hit is the tip of the dart in the last frame before it bounces back. If the clip is fast enough to show the dart flying in, the hit is worked out between frames, as the point where the path in and the path of the bounce meet. A dart seen only beside the paper is reported with a guessed position and flagged.
 
 Limits: two darts within 0.1 seconds count as one, and a hit that no frame shows cannot be found.
 

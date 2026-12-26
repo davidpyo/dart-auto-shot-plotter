@@ -10,7 +10,7 @@ export function writeProject(app) {
   const { file, video } = app, work = workOf(app);
   // Times are kept too, because a converted copy of the clip can have other frame numbers.
   work.shots = work.shots.map((s) => ({ ...s, time: video.times[s.frame] }));
-  return JSON.stringify({ format: FORMAT, version: 1, clip: { name: file.name, size: file.size, frames: video.frameCount }, ...work }, null, 1);
+  return JSON.stringify({ format: FORMAT, version: 1, clip: { name: file.name, size: file.size, frames: video.frameCount, fps: video.fps }, ...work }, null, 1);
 }
 
 /** Checks a project file and returns only what the app knows. Throws an Error that can be shown to the user. */
@@ -36,7 +36,7 @@ export function readProject(text) {
   }));
   const { settings = {} } = data;
   return {
-    clip: { name: String(data.clip?.name), size: number(data.clip?.size), frames: number(data.clip.frames) },
+    clip: { name: String(data.clip?.name), size: number(data.clip?.size), frames: number(data.clip.frames), ...(data.clip.fps > 0 && { fps: number(data.clip.fps) }) },
     work: {
       papers, shots, range: pair(data.range), title: String(data.title ?? '').slice(0, 80), searched: data.searched === true,
       settings: {
@@ -49,13 +49,19 @@ export function readProject(text) {
   };
 }
 
+/**
+ * Factor from the times in saved work to those of the opened video. Work without a frame rate was
+ * saved before the app corrected slow motion, so its times are as long as the file says.
+ */
+export const timeFactor = (fps, video) => (video.savedFps ? (fps ?? video.savedFps) / video.fps : 1);
+
 /** Fits the work from a project file to the opened video. */
 export function fitWork({ clip, work }, video) {
-  const last = video.frameCount - 1;
+  const last = video.frameCount - 1, k = timeFactor(clip.fps, video);
   const shots = work.shots.map(({ time, ...s }) => ({
-    ...s, frame: clip.frames === video.frameCount ? Math.max(0, Math.min(last, Math.round(s.frame))) : video.frameAt(time),
+    ...s, frame: clip.frames === video.frameCount ? Math.max(0, Math.min(last, Math.round(s.frame))) : video.frameAt(time * k),
   }));
-  let [from, to] = work.range.map((t) => Math.max(0, Math.min(video.duration, t)));
+  let [from, to] = work.range.map((t) => Math.max(0, Math.min(video.duration, t * k)));
   if (!(to > from)) [from, to] = [0, video.duration];
   return { ...work, shots: shots.sort((a, b) => a.frame - b.frame), range: [from, to] };
 }
